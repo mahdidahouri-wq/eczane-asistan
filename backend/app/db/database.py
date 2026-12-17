@@ -25,10 +25,11 @@ def init_db() -> None:
             )
             """
         )
-        # Eski veritabanı varsa trial_ends_at sütununu güvenle ekle
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacies)").fetchall()]
-        if "trial_ends_at" not in cols:
-            conn.execute("ALTER TABLE pharmacies ADD COLUMN trial_ends_at TEXT")
+        if not _is_postgres():
+            # Eski SQLite veritabanı varsa trial_ends_at sütununu güvenle ekle
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacies)").fetchall()]
+            if "trial_ends_at" not in cols:
+                conn.execute("ALTER TABLE pharmacies ADD COLUMN trial_ends_at TEXT")
 
         conn.execute(
             """
@@ -68,8 +69,8 @@ def init_db() -> None:
             )
             """
         )
-        # Eski tek-gruplu tablo varsa UNIQUE(pharmacy_id) kısıtını güvenle kaldır
-        table_sql_row = conn.execute(
+        # Eski tek-gruplu SQLite tablosu varsa UNIQUE(pharmacy_id) kısıtını güvenle kaldır
+        table_sql_row = None if _is_postgres() else conn.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='sister_group_members'"
         ).fetchone()
         if table_sql_row and "UNIQUE" in (table_sql_row[0] or "").upper():
@@ -109,20 +110,66 @@ def init_db() -> None:
             )
             """
         )
-        snap_cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacy_stock_snapshot)").fetchall()]
-        if "monthly_avg_sales" not in snap_cols:
-            conn.execute("ALTER TABLE pharmacy_stock_snapshot ADD COLUMN monthly_avg_sales REAL")
+        if not _is_postgres():
+            snap_cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacy_stock_snapshot)").fetchall()]
+            if "monthly_avg_sales" not in snap_cols:
+                conn.execute("ALTER TABLE pharmacy_stock_snapshot ADD COLUMN monthly_avg_sales REAL")
         conn.commit()
+
+
+def _is_postgres() -> bool:
+    url = (settings.DATABASE_URL or "").strip().lower()
+    return url.startswith("postgres://") or url.startswith("postgresql://")
+
+
+class _PgConnWrapper:
+    """psycopg2 bağlantısını sqlite3.Connection arayüzüne uyarlar (? -> %s, RealDictCursor)."""
+
+    def __init__(self, raw_conn, real_dict_cursor_cls):
+        self._conn = raw_conn
+        self._cursor_cls = real_dict_cursor_cls
+
+    def execute(self, sql: str, params=()):
+        pg_sql = sql.replace("?", "%s")
+        cur = self._conn.cursor(cursor_factory=self._cursor_cls)
+        cur.execute(pg_sql, params or ())
+        return cur
+
+    def executemany(self, sql: str, seq_of_params):
+        pg_sql = sql.replace("?", "%s")
+        cur = self._conn.cursor(cursor_factory=self._cursor_cls)
+        cur.executemany(pg_sql, seq_of_params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
 
 
 @contextmanager
 def get_connection():
-    conn = sqlite3.connect(settings.SQLITE_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-    finally:
-        conn.close()
+    if _is_postgres():
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
+
+        dsn = settings.DATABASE_URL.strip()
+        if dsn.startswith("postgres://"):
+            dsn = "postgresql://" + dsn[len("postgres://") :]
+        raw_conn = psycopg2.connect(dsn)
+        wrapped = _PgConnWrapper(raw_conn, RealDictCursor)
+        try:
+            yield wrapped
+        finally:
+            wrapped.close()
+    else:
+        conn = sqlite3.connect(settings.SQLITE_PATH, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+        finally:
+            conn.close()
 
 
 def calc_trial_days_left(plan: str, trial_ends_at: Optional[str], role: str) -> Optional[int]:
@@ -174,7 +221,7 @@ def create_pharmacy_and_user(
             plan = "trial"
             trial_ends_at = (now_dt + timedelta(days=settings.TRIAL_DAYS)).isoformat()
         else:
-            user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            user_count = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
             if user_count == 0:
                 role = "admin"
                 plan = "pro"
@@ -481,9 +528,9 @@ def leave_sister_group(pharmacy_id: str, group_id: Optional[str] = None) -> bool
             (pharmacy_id, target_group_id),
         )
         remaining = conn.execute(
-            "SELECT COUNT(*) FROM sister_group_members WHERE group_id = ?",
+            "SELECT COUNT(*) AS cnt FROM sister_group_members WHERE group_id = ?",
             (target_group_id,),
-        ).fetchone()[0]
+        ).fetchone()["cnt"]
         if remaining == 0:
             conn.execute("DELETE FROM sister_groups WHERE id = ?", (target_group_id,))
         conn.commit()
