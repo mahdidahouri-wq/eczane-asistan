@@ -60,7 +60,7 @@ def init_db() -> None:
             """
             CREATE TABLE IF NOT EXISTS sister_group_members (
                 group_id TEXT NOT NULL,
-                pharmacy_id TEXT NOT NULL UNIQUE,
+                pharmacy_id TEXT NOT NULL,
                 joined_at TEXT NOT NULL,
                 PRIMARY KEY (group_id, pharmacy_id),
                 FOREIGN KEY (group_id) REFERENCES sister_groups(id),
@@ -68,6 +68,32 @@ def init_db() -> None:
             )
             """
         )
+        # Eski tek-gruplu tablo varsa UNIQUE(pharmacy_id) kısıtını güvenle kaldır
+        table_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='sister_group_members'"
+        ).fetchone()
+        if table_sql_row and "UNIQUE" in (table_sql_row[0] or "").upper():
+            conn.execute("ALTER TABLE sister_group_members RENAME TO sister_group_members_old")
+            conn.execute(
+                """
+                CREATE TABLE sister_group_members (
+                    group_id TEXT NOT NULL,
+                    pharmacy_id TEXT NOT NULL,
+                    joined_at TEXT NOT NULL,
+                    PRIMARY KEY (group_id, pharmacy_id),
+                    FOREIGN KEY (group_id) REFERENCES sister_groups(id),
+                    FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO sister_group_members (group_id, pharmacy_id, joined_at)
+                SELECT group_id, pharmacy_id, joined_at FROM sister_group_members_old
+                """
+            )
+            conn.execute("DROP TABLE sister_group_members_old")
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS pharmacy_stock_snapshot (
@@ -76,12 +102,16 @@ def init_db() -> None:
                 barcode TEXT NOT NULL,
                 product_name TEXT NOT NULL,
                 stock REAL NOT NULL,
+                monthly_avg_sales REAL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (pharmacy_id, item_key),
                 FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
             )
             """
         )
+        snap_cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacy_stock_snapshot)").fetchall()]
+        if "monthly_avg_sales" not in snap_cols:
+            conn.execute("ALTER TABLE pharmacy_stock_snapshot ADD COLUMN monthly_avg_sales REAL")
         conn.commit()
 
 
@@ -290,13 +320,71 @@ def update_pharmacy_account(
     return item
 
 
+
 def _generate_invite_code() -> str:
     chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "KRD-" + "".join(secrets.choice(chars) for _ in range(4))
 
 
+def list_sister_groups(pharmacy_id: str) -> List[dict]:
+    """Eczanenin üye olduğu tüm kardeş eczane gruplarını ve üye stok özetlerini döndürür."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT g.id, g.name, g.invite_code, g.created_by_pharmacy_id, g.created_at
+            FROM sister_group_members m
+            JOIN sister_groups g ON g.id = m.group_id
+            WHERE m.pharmacy_id = ?
+            ORDER BY g.created_at ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+        groups = []
+        for row in rows:
+            members = conn.execute(
+                """
+                SELECT p.id AS pharmacy_id,
+                       p.name AS pharmacy_name,
+                       m.joined_at,
+                       COUNT(s.item_key) AS shared_items_count,
+                       SUM(CASE WHEN s.monthly_avg_sales IS NOT NULL THEN 1 ELSE 0 END) AS sales_items_count,
+                       MAX(s.updated_at) AS last_synced_at
+                FROM sister_group_members m
+                JOIN pharmacies p ON p.id = m.pharmacy_id
+                LEFT JOIN pharmacy_stock_snapshot s ON s.pharmacy_id = p.id
+                WHERE m.group_id = ?
+                GROUP BY p.id, p.name, m.joined_at
+                ORDER BY p.name ASC
+                """,
+                (row["id"],),
+            ).fetchall()
+            groups.append(
+                {
+                    "group_id": row["id"],
+                    "name": row["name"],
+                    "invite_code": row["invite_code"],
+                    "created_at": row["created_at"],
+                    "members": [dict(m) for m in members],
+                }
+            )
+    return groups
+
+
+def get_sister_group_info(pharmacy_id: str, group_id: Optional[str] = None) -> Optional[dict]:
+    groups = list_sister_groups(pharmacy_id)
+    if not groups:
+        return None
+    if group_id:
+        for g in groups:
+            if g["group_id"] == group_id:
+                return g
+        return None
+    return groups[0]
+
+
 def create_sister_group(pharmacy_id: str, name: str) -> dict:
-    """Yeni bir kapalı kardeş eczane grubu oluşturur ve oluşturan eczaneyi üye yapar."""
+    """Yeni bir kapalı kardeş eczane grubu oluşturur (aynı eczane birden fazla grup kurabilir)."""
     group_id = str(uuid.uuid4())
     now = datetime.utcnow().isoformat()
     clean_name = name.strip()
@@ -304,13 +392,6 @@ def create_sister_group(pharmacy_id: str, name: str) -> dict:
         raise ValueError("Grup adı boş olamaz.")
 
     with get_connection() as conn:
-        existing_member = conn.execute(
-            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
-            (pharmacy_id,),
-        ).fetchone()
-        if existing_member:
-            raise ValueError("Zaten bir kardeş eczane grubuna üyesiniz. Yeni grup kurmak için önce mevcut gruptan çıkın.")
-
         invite_code = _generate_invite_code()
         for _ in range(10):
             collision = conn.execute(
@@ -336,29 +417,29 @@ def create_sister_group(pharmacy_id: str, name: str) -> dict:
         )
         conn.commit()
 
-    return get_sister_group_info(pharmacy_id)
+    return get_sister_group_info(pharmacy_id, group_id)
 
 
 def join_sister_group(pharmacy_id: str, invite_code: str) -> dict:
-    """Davet koduyla mevcut bir kardeş eczane grubuna katılır."""
+    """Davet koduyla bir kardeş eczane grubuna katılır (birden fazla gruba katılma destekli)."""
     code = invite_code.strip().upper()
     if not code:
         raise ValueError("Lütfen geçerli bir davet kodu girin.")
 
     now = datetime.utcnow().isoformat()
     with get_connection() as conn:
-        existing_member = conn.execute(
-            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
-            (pharmacy_id,),
-        ).fetchone()
-        if existing_member:
-            raise ValueError("Zaten bir kardeş eczane grubuna üyesiniz. Önce mevcut gruptan çıkın.")
-
         group = conn.execute(
             "SELECT id FROM sister_groups WHERE invite_code = ?", (code,)
         ).fetchone()
         if not group:
             raise ValueError("Bu davet koduna ait bir kardeş eczane grubu bulunamadı.")
+
+        already = conn.execute(
+            "SELECT 1 FROM sister_group_members WHERE group_id = ? AND pharmacy_id = ?",
+            (group["id"], pharmacy_id),
+        ).fetchone()
+        if already:
+            raise ValueError("Bu kardeş eczane grubuna zaten üyesiniz.")
 
         conn.execute(
             """
@@ -369,85 +450,65 @@ def join_sister_group(pharmacy_id: str, invite_code: str) -> dict:
         )
         conn.commit()
 
-    return get_sister_group_info(pharmacy_id)
+    return get_sister_group_info(pharmacy_id, group["id"])
 
 
-def leave_sister_group(pharmacy_id: str) -> bool:
-    """Eczaneyi bulunduğu kardeş eczane grubundan çıkarır (son üye çıkarsa grubu siler)."""
+def leave_sister_group(pharmacy_id: str, group_id: Optional[str] = None) -> bool:
+    """Belirtilen gruptan (veya group_id yoksa ilk gruptan) çıkar; son üye çıkarsa grubu siler."""
     with get_connection() as conn:
-        row = conn.execute(
-            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
-            (pharmacy_id,),
-        ).fetchone()
+        if group_id:
+            row = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? AND group_id = ?",
+                (pharmacy_id, group_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? LIMIT 1",
+                (pharmacy_id,),
+            ).fetchone()
         if not row:
             return False
 
-        group_id = row["group_id"]
-        conn.execute("DELETE FROM sister_group_members WHERE pharmacy_id = ?", (pharmacy_id,))
+        target_group_id = row["group_id"]
+        conn.execute(
+            "DELETE FROM sister_group_members WHERE pharmacy_id = ? AND group_id = ?",
+            (pharmacy_id, target_group_id),
+        )
         remaining = conn.execute(
             "SELECT COUNT(*) FROM sister_group_members WHERE group_id = ?",
-            (group_id,),
+            (target_group_id,),
         ).fetchone()[0]
         if remaining == 0:
-            conn.execute("DELETE FROM sister_groups WHERE id = ?", (group_id,))
+            conn.execute("DELETE FROM sister_groups WHERE id = ?", (target_group_id,))
         conn.commit()
     return True
 
 
-def get_sister_group_info(pharmacy_id: str) -> Optional[dict]:
-    """Eczanenin üye olduğu kardeş eczane grubunu ve üye stok özetlerini döndürür."""
-    with get_connection() as conn:
-        row = conn.execute(
-            """
-            SELECT g.id, g.name, g.invite_code, g.created_by_pharmacy_id, g.created_at
-            FROM sister_group_members m
-            JOIN sister_groups g ON g.id = m.group_id
-            WHERE m.pharmacy_id = ?
-            """,
-            (pharmacy_id,),
-        ).fetchone()
-        if not row:
-            return None
-
-        members = conn.execute(
-            """
-            SELECT p.id AS pharmacy_id,
-                   p.name AS pharmacy_name,
-                   m.joined_at,
-                   COUNT(s.item_key) AS shared_items_count,
-                   MAX(s.updated_at) AS last_synced_at
-            FROM sister_group_members m
-            JOIN pharmacies p ON p.id = m.pharmacy_id
-            LEFT JOIN pharmacy_stock_snapshot s ON s.pharmacy_id = p.id
-            WHERE m.group_id = ?
-            GROUP BY p.id, p.name, m.joined_at
-            ORDER BY p.name ASC
-            """,
-            (row["id"],),
-        ).fetchall()
-
-    return {
-        "group_id": row["id"],
-        "name": row["name"],
-        "invite_code": row["invite_code"],
-        "created_at": row["created_at"],
-        "members": [dict(m) for m in members],
-    }
-
-
 def replace_pharmacy_stock_snapshot(pharmacy_id: str, items: List[dict]) -> dict:
-    """Eczanenin paylaştığı stok anlık görüntüsünü günceller (yalnızca barkod, ürün adı ve adet)."""
+    """Eczanenin paylaştığı stok + varsa aylık ortalama çıkış anlık görüntüsünü günceller."""
     now = datetime.utcnow().isoformat()
     deduped = {}
+    sales_count = 0
     for item in items:
         barcode = str(item.get("barcode") or "-").strip() or "-"
         product_name = str(item.get("product_name") or "").strip()
         stock = float(item.get("stock") or 0.0)
+        monthly_sales = item.get("monthly_avg_sales")
+        monthly_val = round(float(monthly_sales), 2) if monthly_sales is not None else None
         if not product_name:
             continue
+        if monthly_val is not None:
+            sales_count += 1
         norm_name = product_name.casefold()
         key = f"b:{barcode.lower()}" if barcode != "-" else f"n:{norm_name}"
-        deduped[key] = (pharmacy_id, key, barcode, product_name, stock, now)
+        if key in deduped:
+            prev = deduped[key]
+            prev_sales = prev[5]
+            if prev_sales is not None and monthly_val is not None:
+                monthly_val = round(prev_sales + monthly_val, 2)
+            elif prev_sales is not None and monthly_val is None:
+                monthly_val = prev_sales
+        deduped[key] = (pharmacy_id, key, barcode, product_name, stock, monthly_val, now)
 
     with get_connection() as conn:
         conn.execute("DELETE FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?", (pharmacy_id,))
@@ -455,14 +516,14 @@ def replace_pharmacy_stock_snapshot(pharmacy_id: str, items: List[dict]) -> dict
             conn.executemany(
                 """
                 INSERT INTO pharmacy_stock_snapshot
-                    (pharmacy_id, item_key, barcode, product_name, stock, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (pharmacy_id, item_key, barcode, product_name, stock, monthly_avg_sales, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 list(deduped.values()),
             )
         conn.commit()
 
-    return {"shared_count": len(deduped), "updated_at": now}
+    return {"shared_count": len(deduped), "sales_count": sales_count, "updated_at": now}
 
 
 def clear_pharmacy_stock_snapshot(pharmacy_id: str) -> int:
@@ -473,43 +534,65 @@ def clear_pharmacy_stock_snapshot(pharmacy_id: str) -> int:
         return cur.rowcount
 
 
-def _get_group_member_rows(conn, pharmacy_id: str, include_self: bool = True) -> List[dict]:
-    grp = conn.execute(
-        "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
-        (pharmacy_id,),
-    ).fetchone()
-    if not grp:
+def _get_members_for_group_ids(conn, group_ids: List[str], pharmacy_id: str, include_self: bool = True) -> List[dict]:
+    if not group_ids:
         return []
+    placeholders = ",".join("?" for _ in group_ids)
     if include_self:
         rows = conn.execute(
-            """
-            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name
+            f"""
+            SELECT DISTINCT p.id AS pharmacy_id, p.name AS pharmacy_name
             FROM sister_group_members m
             JOIN pharmacies p ON p.id = m.pharmacy_id
-            WHERE m.group_id = ?
+            WHERE m.group_id IN ({placeholders})
             """,
-            (grp["group_id"],),
+            group_ids,
         ).fetchall()
     else:
         rows = conn.execute(
-            """
-            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name
+            f"""
+            SELECT DISTINCT p.id AS pharmacy_id, p.name AS pharmacy_name
             FROM sister_group_members m
             JOIN pharmacies p ON p.id = m.pharmacy_id
-            WHERE m.group_id = ? AND p.id != ?
+            WHERE m.group_id IN ({placeholders}) AND p.id != ?
             """,
-            (grp["group_id"], pharmacy_id),
+            [*group_ids, pharmacy_id],
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def search_sister_group_stock(pharmacy_id: str, query: str = "", limit: int = 200) -> dict:
-    """Gruptaki tüm eczanelerin birleştirilmiş stoğunu ve ürün bazlı dağılımını döndürür."""
+def search_sister_group_stock(
+    pharmacy_id: str,
+    query: str = "",
+    group_id: Optional[str] = None,
+    limit: int = 200,
+) -> dict:
+    """Seçilen gruptaki tüm eczanelerin birleştirilmiş stoğunu, aylık çıkışını ve yeterlilik gününü döndürür."""
     q = query.strip().casefold()
     with get_connection() as conn:
-        members = _get_group_member_rows(conn, pharmacy_id, include_self=True)
+        if group_id:
+            chk = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? AND group_id = ?",
+                (pharmacy_id, group_id),
+            ).fetchone()
+            target_ids = [chk["group_id"]] if chk else []
+        else:
+            row = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? LIMIT 1",
+                (pharmacy_id,),
+            ).fetchone()
+            target_ids = [row["group_id"]] if row else []
+
+        members = _get_members_for_group_ids(conn, target_ids, pharmacy_id, include_self=True)
         if not members:
-            return {"in_group": False, "items": [], "total_unique_products": 0, "total_group_units": 0.0}
+            return {
+                "in_group": False,
+                "group_id": None,
+                "items": [],
+                "total_unique_products": 0,
+                "total_group_units": 0.0,
+                "total_group_monthly_sales": 0.0,
+            }
 
         member_ids = [m["pharmacy_id"] for m in members]
         name_map = {m["pharmacy_id"]: m["pharmacy_name"] for m in members}
@@ -517,7 +600,7 @@ def search_sister_group_stock(pharmacy_id: str, query: str = "", limit: int = 20
 
         rows = conn.execute(
             f"""
-            SELECT pharmacy_id, item_key, barcode, product_name, stock, updated_at
+            SELECT pharmacy_id, item_key, barcode, product_name, stock, monthly_avg_sales, updated_at
             FROM pharmacy_stock_snapshot
             WHERE pharmacy_id IN ({placeholders})
             """,
@@ -536,11 +619,17 @@ def search_sister_group_stock(pharmacy_id: str, query: str = "", limit: int = 20
                 "barcode": b,
                 "product_name": pn,
                 "total_stock": 0.0,
+                "group_monthly_sales": 0.0,
+                "has_sales_data": False,
                 "positive_member_count": 0,
                 "members": [],
             }
         stock_val = float(r["stock"])
+        m_sales = float(r["monthly_avg_sales"]) if r["monthly_avg_sales"] is not None else None
         grouped[key]["total_stock"] += stock_val
+        if m_sales is not None:
+            grouped[key]["has_sales_data"] = True
+            grouped[key]["group_monthly_sales"] += m_sales
         if stock_val > 0:
             grouped[key]["positive_member_count"] += 1
         grouped[key]["members"].append(
@@ -548,41 +637,61 @@ def search_sister_group_stock(pharmacy_id: str, query: str = "", limit: int = 20
                 "pharmacy_id": r["pharmacy_id"],
                 "pharmacy_name": name_map.get(r["pharmacy_id"], "Eczane"),
                 "stock": stock_val,
+                "monthly_avg_sales": round(m_sales, 2) if m_sales is not None else None,
                 "updated_at": r["updated_at"],
                 "is_self": r["pharmacy_id"] == pharmacy_id,
             }
         )
 
     items = list(grouped.values())
+    total_monthly_all = 0.0
     for item in items:
         item["total_stock"] = round(item["total_stock"], 2)
+        if item["has_sales_data"] and item["group_monthly_sales"] > 0:
+            item["group_monthly_sales"] = round(item["group_monthly_sales"], 2)
+            daily_vel = item["group_monthly_sales"] / 30.0
+            item["group_days_of_cover"] = round(max(0.0, item["total_stock"]) / daily_vel, 1)
+            total_monthly_all += item["group_monthly_sales"]
+        else:
+            item["group_monthly_sales"] = round(item["group_monthly_sales"], 2) if item["has_sales_data"] else None
+            item["group_days_of_cover"] = None
+        item.pop("has_sales_data", None)
         item["members"].sort(key=lambda m: (-m["stock"], m["pharmacy_name"]))
 
-    # Ortak alım ve stok aramada önce toplam stoğu yüksek olanlar gelsin
     items.sort(key=lambda x: (-x["total_stock"], x["product_name"].casefold()))
     total_units = round(sum(max(0.0, x["total_stock"]) for x in items), 2)
 
     return {
         "in_group": True,
+        "group_id": target_ids[0],
         "items": items[:limit],
         "total_unique_products": len(items),
         "total_group_units": total_units,
+        "total_group_monthly_sales": round(total_monthly_all, 2),
     }
 
 
 def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> dict:
-    """Günlük Sipariş listesindeki sıfır/az ürünlerin kardeş eczanelerdeki stoklarını döndürür."""
+    """Günlük Sipariş listesindeki sıfır/az ürünlerin TÜM gruplardaki kardeş eczane stoklarını döndürür."""
     with get_connection() as conn:
-        siblings = _get_group_member_rows(conn, pharmacy_id, include_self=False)
-        if not siblings:
+        g_rows = conn.execute(
+            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchall()
+        group_ids = [r["group_id"] for r in g_rows]
+        if not group_ids:
             return {"in_group": False, "matches": {}}
+
+        siblings = _get_members_for_group_ids(conn, group_ids, pharmacy_id, include_self=False)
+        if not siblings:
+            return {"in_group": True, "matches": {}}
 
         sib_ids = [s["pharmacy_id"] for s in siblings]
         name_map = {s["pharmacy_id"]: s["pharmacy_name"] for s in siblings}
         placeholders = ",".join("?" for _ in sib_ids)
         rows = conn.execute(
             f"""
-            SELECT pharmacy_id, barcode, product_name, stock, updated_at
+            SELECT pharmacy_id, barcode, product_name, stock, monthly_avg_sales, updated_at
             FROM pharmacy_stock_snapshot
             WHERE pharmacy_id IN ({placeholders}) AND stock > 0
             """,
@@ -596,6 +705,7 @@ def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> 
             "pharmacy_id": r["pharmacy_id"],
             "pharmacy_name": name_map.get(r["pharmacy_id"], "Eczane"),
             "stock": float(r["stock"]),
+            "monthly_avg_sales": round(float(r["monthly_avg_sales"]), 2) if r["monthly_avg_sales"] is not None else None,
             "updated_at": r["updated_at"],
         }
         b = (r["barcode"] or "-").strip().lower()

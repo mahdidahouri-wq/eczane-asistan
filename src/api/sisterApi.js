@@ -54,8 +54,10 @@ export async function joinSisterGroup(inviteCode) {
   return response.json();
 }
 
-export async function leaveSisterGroup() {
-  const response = await fetch(`${API_BASE}/sister/group/leave`, {
+export async function leaveSisterGroup(groupId) {
+  const params = new URLSearchParams();
+  if (groupId) params.set("group_id", groupId);
+  const response = await fetch(`${API_BASE}/sister/group/leave?${params.toString()}`, {
     method: "DELETE",
     headers: _authHeaders(),
   });
@@ -65,9 +67,10 @@ export async function leaveSisterGroup() {
   return response.json();
 }
 
-export async function syncSisterStockExcel(file) {
+export async function syncSisterStockExcel(file, periodDays = 30) {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("period_days", String(periodDays));
 
   const response = await fetch(`${API_BASE}/sister/stock/sync`, {
     method: "POST",
@@ -91,9 +94,10 @@ export async function clearSisterSharedStock() {
   return response.json();
 }
 
-export async function searchSisterGroupStock(query = "") {
+export async function searchSisterGroupStock(query = "", groupId = "") {
   const params = new URLSearchParams();
   if (query.trim()) params.set("q", query.trim());
+  if (groupId) params.set("group_id", groupId);
   const response = await fetch(`${API_BASE}/sister/stock/search?${params.toString()}`, {
     headers: _authHeaders(),
   });

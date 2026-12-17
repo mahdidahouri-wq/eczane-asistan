@@ -625,5 +625,68 @@ class TestStockAPI(unittest.TestCase):
         self.assertEqual(leave_b.status_code, 200)
 
 
+
+    def test_sister_multi_group_and_monthly_avg_sales(self):
+        # A iki farklı grup kurabilmeli
+        g1 = self.client.post("/api/sister/group", headers=self.headers, json={"name": "Aile Grubu"})
+        self.assertEqual(g1.status_code, 200, g1.text)
+        g1_id = g1.json()["group"]["group_id"]
+
+        g2 = self.client.post("/api/sister/group", headers=self.headers, json={"name": "İlçe Ortak Alım"})
+        self.assertEqual(g2.status_code, 200, g2.text)
+        g2_id = g2.json()["group"]["group_id"]
+        g2_code = g2.json()["group"]["invite_code"]
+        self.assertEqual(len(g2.json()["groups"]), 2)
+
+        # B (Güneş) ikinci gruba katılır ve SATIŞ.xls formatında stok + satış paylaşır
+        reg_b = self.client.post(
+            "/api/auth/register",
+            json={
+                "pharmacy_name": "Güneş Eczanesi",
+                "full_name": "Ecz. Güneş",
+                "email": "gunes2@eczane.com",
+                "password": "password123",
+            },
+        )
+        headers_b = {"Authorization": f"Bearer {reg_b.json()['access_token']}"}
+        self.client.post("/api/sister/group/join", headers=headers_b, json={"invite_code": g2_code})
+
+        # 30 günlük raporda 15 kutu satış => aylık ort. 15/ay; stok 30 => 60 gün yeterlilik
+        b_bytes = self._build_xlsx([
+            ["Ürün Adı", "Sat.Adet", "Stok Mik."],
+            ["PAROL 500 MG", 15, 30],
+        ])
+        sync = self.client.post(
+            "/api/sister/stock/sync",
+            headers=headers_b,
+            files={"file": ("satis.xlsx", b_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"period_days": "30"},
+        )
+        self.assertEqual(sync.status_code, 200, sync.text)
+        self.assertEqual(sync.json()["sales_count"], 1)
+
+        # Grup 2'de aylık çıkış ve 60 gün yeterlilik görünmeli
+        s2 = self.client.get(f"/api/sister/stock/search?group_id={g2_id}&q=parol", headers=self.headers)
+        self.assertEqual(s2.status_code, 200, s2.text)
+        item = s2.json()["items"][0]
+        self.assertEqual(item["total_stock"], 30.0)
+        self.assertEqual(item["group_monthly_sales"], 15.0)
+        self.assertEqual(item["group_days_of_cover"], 60.0)
+
+        # Grup 1'de (Güneş yok) bu ürün görünmemeli
+        s1 = self.client.get(f"/api/sister/stock/search?group_id={g1_id}&q=parol", headers=self.headers)
+        self.assertEqual(s1.status_code, 200)
+        self.assertEqual(len(s1.json()["items"]), 0)
+
+        # A sadece Grup 1'den çıkar, Grup 2'de kalır
+        leave1 = self.client.delete(f"/api/sister/group/leave?group_id={g1_id}", headers=self.headers)
+        self.assertEqual(leave1.status_code, 200)
+        status_after = self.client.get("/api/sister/group", headers=self.headers)
+        self.assertEqual(len(status_after.json()["groups"]), 1)
+        self.assertEqual(status_after.json()["groups"][0]["group_id"], g2_id)
+        self.client.delete(f"/api/sister/group/leave?group_id={g2_id}", headers=self.headers)
+        self.client.delete(f"/api/sister/group/leave?group_id={g2_id}", headers=headers_b)
+
+
 if __name__ == "__main__":
     unittest.main()
