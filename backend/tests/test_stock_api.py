@@ -728,5 +728,70 @@ class TestStockAPI(unittest.TestCase):
             settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD = old_email, old_pw
 
 
+
+    def test_sister_joint_order_export_excel(self):
+        reg = self.client.post(
+            "/api/auth/register",
+            json={
+                "email": "joint_export@eczane.com",
+                "password": "Password123!",
+                "full_name": "Ecz. Test",
+                "pharmacy_name": "Ortak Alim Eczanesi",
+            },
+        )
+        if reg.status_code == 200:
+            tok = reg.json()["access_token"]
+        else:
+            login = self.client.post(
+                "/api/auth/login",
+                json={"email": "joint_export@eczane.com", "password": "Password123!"},
+            )
+            self.assertEqual(login.status_code, 200)
+            tok = login.json()["access_token"]
+        payload = {
+            "target_days": 60,
+            "items": [
+                {
+                    "barcode": "8699514090012",
+                    "product_name": "PAROL 500 MG TABLET",
+                    "total_stock": 15,
+                    "group_monthly_sales": 60,
+                    "total_need": 105,
+                    "mf_rule": "10+2",
+                    "total_mf": 20,
+                    "members": [
+                        {
+                            "pharmacy_name": "Ortak Alim Eczanesi",
+                            "stock": 5,
+                            "monthly_avg_sales": 30,
+                            "need": 55,
+                            "mf_share": 10,
+                            "is_self": True,
+                        },
+                        {
+                            "pharmacy_name": "Gunes Eczanesi",
+                            "stock": 10,
+                            "monthly_avg_sales": 30,
+                            "need": 50,
+                            "mf_share": 10,
+                            "is_self": False,
+                        },
+                    ],
+                }
+            ],
+        }
+        res = self.client.post(
+            "/api/sister/stock/export-joint-order",
+            json=payload,
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            res.headers.get("content-type", ""),
+        )
+        self.assertIn("kardes_eczane_ortak_alim_60gun", res.headers.get("content-disposition", ""))
+        self.assertTrue(len(res.content) > 1000)
+
 if __name__ == "__main__":
     unittest.main()

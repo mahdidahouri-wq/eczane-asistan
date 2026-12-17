@@ -92,3 +92,28 @@ class MatchSisterStockResponse(BaseModel):
 
 class ExportSisterStockRequest(BaseModel):
     items: List[SisterStockGroupItem] = Field(default_factory=list)
+
+
+class JointOrderMemberInput(BaseModel):
+    pharmacy_name: str
+    stock: float = 0.0
+    monthly_avg_sales: Optional[float] = None
+    need: int = 0
+    mf_share: int = 0
+    is_self: bool = False
+
+
+class JointOrderExportItem(BaseModel):
+    barcode: str = "-"
+    product_name: str
+    total_stock: float = 0.0
+    group_monthly_sales: Optional[float] = None
+    total_need: int = 0
+    mf_rule: Optional[str] = None
+    total_mf: int = 0
+    members: List[JointOrderMemberInput] = Field(default_factory=list)
+
+
+class ExportJointOrderRequest(BaseModel):
+    target_days: int = Field(default=30, ge=1, le=365)
+    items: List[JointOrderExportItem] = Field(default_factory=list)

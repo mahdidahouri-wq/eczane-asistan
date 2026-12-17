@@ -142,3 +142,23 @@ export async function downloadSisterStockExcel(items) {
   a.remove();
   window.URL.revokeObjectURL(url);
 }
+
+export async function downloadJointOrderExcel(targetDays, items) {
+  const response = await fetch(`${API_BASE}/sister/stock/export-joint-order`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ target_days: targetDays, items }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Ortak alım Excel dosyası indirilemedi.");
+  }
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `kardes_eczane_ortak_alim_${targetDays}gun.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}

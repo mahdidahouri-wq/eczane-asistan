@@ -21,6 +21,7 @@ from app.db.database import (
 )
 from app.schemas.sister import (
     CreateSisterGroupRequest,
+    ExportJointOrderRequest,
     ExportSisterStockRequest,
     JoinSisterGroupRequest,
     MatchSisterStockRequest,
@@ -294,6 +295,73 @@ def export_sister_stock(payload: ExportSisterStockRequest):
     buf = io.BytesIO()
     wb.save(buf)
     filename = build_export_filename("kardes_eczane_ortak_stok")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/stock/export-joint-order")
+def export_joint_order(payload: ExportJointOrderRequest):
+    """Kardeş eczane ortak alım & MF (mal fazlası) dağılım listesini Excel (.xlsx) olarak indirir."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = f"Ortak Alim ({payload.target_days}G)"
+
+    headers = [
+        "Barkod",
+        "Ürün Adı",
+        "Hedef Gün",
+        "Grup Mevcut Stok",
+        "Grup Aylık Çıkış",
+        "Grup Toplam İhtiyaç",
+        "MF Baremi",
+        "Toplam MF",
+        "Toplam Gelecek (Alım+MF)",
+        "Eczane Bazlı Dağılım (Alım + MF)",
+    ]
+    ws.append(headers)
+
+    header_fill = PatternFill(start_color="0F294A", end_color="0F294A", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True)
+    for col_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    for item in payload.items:
+        dist_parts = []
+        for m in item.members:
+            if m.need <= 0 and m.mf_share <= 0:
+                continue
+            label = f"{m.pharmacy_name}: {m.need} al"
+            if m.mf_share > 0:
+                label += f" + {m.mf_share} MF"
+            dist_parts.append(label)
+
+        total_stock_val = int(item.total_stock) if float(item.total_stock).is_integer() else item.total_stock
+        ws.append([
+            item.barcode,
+            item.product_name,
+            payload.target_days,
+            total_stock_val,
+            item.group_monthly_sales if item.group_monthly_sales is not None else "-",
+            item.total_need,
+            item.mf_rule if item.mf_rule else "-",
+            item.total_mf,
+            item.total_need + item.total_mf,
+            ", ".join(dist_parts) if dist_parts else "-",
+        ])
+
+    widths = [18, 40, 12, 18, 18, 20, 14, 12, 24, 58]
+    for idx, width in enumerate(widths, start=1):
+        ws.column_dimensions[chr(64 + idx)].width = width
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    filename = build_export_filename(f"kardes_eczane_ortak_alim_{payload.target_days}gun")
     return Response(
         content=buf.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
