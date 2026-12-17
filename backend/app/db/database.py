@@ -1,0 +1,619 @@
+import math
+import secrets
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+from app.core.config import settings
+
+
+def init_db() -> None:
+    """Üyelik ve çoklu eczane tablolarını oluşturur (SQLite)."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacies (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                gln_number TEXT,
+                plan TEXT NOT NULL DEFAULT 'trial',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                trial_ends_at TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        # Eski veritabanı varsa trial_ends_at sütununu güvenle ekle
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacies)").fetchall()]
+        if "trial_ends_at" not in cols:
+            conn.execute("ALTER TABLE pharmacies ADD COLUMN trial_ends_at TEXT")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                pharmacy_id TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'pharmacist',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sister_groups (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                invite_code TEXT NOT NULL UNIQUE,
+                created_by_pharmacy_id TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sister_group_members (
+                group_id TEXT NOT NULL,
+                pharmacy_id TEXT NOT NULL UNIQUE,
+                joined_at TEXT NOT NULL,
+                PRIMARY KEY (group_id, pharmacy_id),
+                FOREIGN KEY (group_id) REFERENCES sister_groups(id),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_stock_snapshot (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                stock REAL NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.commit()
+
+
+@contextmanager
+def get_connection():
+    conn = sqlite3.connect(settings.SQLITE_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def calc_trial_days_left(plan: str, trial_ends_at: Optional[str], role: str) -> Optional[int]:
+    """Deneme planındaki hesap için kalan gün sayısını döndürür (0 veya negatifse dolmuş)."""
+    if role == "admin" or plan != "trial" or not trial_ends_at:
+        return None
+    try:
+        ends = datetime.fromisoformat(trial_ends_at)
+        delta_sec = (ends - datetime.utcnow()).total_seconds()
+        if delta_sec <= 0:
+            return 0
+        return max(1, math.ceil(delta_sec / 86400))
+    except ValueError:
+        return None
+
+
+def is_trial_expired(plan: str, trial_ends_at: Optional[str], role: str) -> bool:
+    """Deneme süresinin dolup dolmadığını kontrol eder."""
+    if role == "admin" or plan != "trial" or not trial_ends_at:
+        return False
+    try:
+        return datetime.utcnow() > datetime.fromisoformat(trial_ends_at)
+    except ValueError:
+        return False
+
+
+def create_pharmacy_and_user(
+    pharmacy_name: str,
+    full_name: str,
+    email: str,
+    password_hash: str,
+    gln_number: Optional[str] = None,
+) -> dict:
+    """Yeni eczane hesabı oluşturur. İlk kayıt 'admin' (pro), sonrakiler 14 günlük 'trial' olur."""
+    pharmacy_id = str(uuid.uuid4())
+    user_id = str(uuid.uuid4())
+    now_dt = datetime.utcnow()
+    now = now_dt.isoformat()
+    norm_email = email.strip().lower()
+
+    with get_connection() as conn:
+        existing = conn.execute("SELECT id FROM users WHERE email = ?", (norm_email,)).fetchone()
+        if existing:
+            raise ValueError("Bu e-posta adresiyle kayıtlı bir hesap zaten mevcut.")
+
+        user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if user_count == 0:
+            role = "admin"
+            plan = "pro"
+            trial_ends_at = None
+        else:
+            role = "pharmacist"
+            plan = "trial"
+            trial_ends_at = (now_dt + timedelta(days=settings.TRIAL_DAYS)).isoformat()
+
+        conn.execute(
+            """
+            INSERT INTO pharmacies (id, name, gln_number, plan, is_active, trial_ends_at, created_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                pharmacy_id,
+                pharmacy_name.strip(),
+                gln_number.strip() if gln_number else None,
+                plan,
+                trial_ends_at,
+                now,
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO users (id, pharmacy_id, full_name, email, password_hash, role, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (user_id, pharmacy_id, full_name.strip(), norm_email, password_hash, role, now),
+        )
+        conn.commit()
+
+    return {
+        "id": user_id,
+        "pharmacy_id": pharmacy_id,
+        "pharmacy_name": pharmacy_name.strip(),
+        "full_name": full_name.strip(),
+        "email": norm_email,
+        "role": role,
+        "plan": plan,
+        "trial_days_left": calc_trial_days_left(plan, trial_ends_at, role),
+    }
+
+
+def get_user_by_email(email: str) -> Optional[dict]:
+    norm_email = email.strip().lower()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT u.id, u.pharmacy_id, u.full_name, u.email, u.password_hash, u.role, u.is_active,
+                   p.name AS pharmacy_name, p.plan, p.trial_ends_at, p.is_active AS pharmacy_active
+            FROM users u
+            JOIN pharmacies p ON u.pharmacy_id = p.id
+            WHERE u.email = ?
+            """,
+            (norm_email,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_user_by_id(user_id: str) -> Optional[dict]:
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT u.id, u.pharmacy_id, u.full_name, u.email, u.role, u.is_active,
+                   p.name AS pharmacy_name, p.plan, p.trial_ends_at
+            FROM users u
+            JOIN pharmacies p ON u.pharmacy_id = p.id
+            WHERE u.id = ? AND u.is_active = 1 AND p.is_active = 1
+            """,
+            (user_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_all_pharmacies() -> List[dict]:
+    """Yönetici paneli için tüm üye eczaneleri ve kalan deneme günlerini listeler."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name, p.gln_number, p.plan,
+                   p.is_active, p.trial_ends_at, p.created_at,
+                   u.full_name, u.email, u.role
+            FROM pharmacies p
+            JOIN users u ON u.pharmacy_id = p.id
+            ORDER BY p.created_at DESC
+            """
+        ).fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        item["trial_days_left"] = calc_trial_days_left(
+            item["plan"], item.get("trial_ends_at"), item["role"]
+        )
+        result.append(item)
+    return result
+
+
+def update_pharmacy_account(
+    pharmacy_id: str,
+    is_active: Optional[bool] = None,
+    plan: Optional[str] = None,
+    extend_trial_days: Optional[int] = None,
+) -> Optional[dict]:
+    """Bir eczanenin aktiflik durumunu, planını veya deneme süresini günceller."""
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id, plan, trial_ends_at FROM pharmacies WHERE id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if not existing:
+            return None
+
+        if is_active is not None:
+            val = 1 if is_active else 0
+            conn.execute("UPDATE pharmacies SET is_active = ? WHERE id = ?", (val, pharmacy_id))
+            conn.execute("UPDATE users SET is_active = ? WHERE pharmacy_id = ?", (val, pharmacy_id))
+
+        if plan is not None:
+            conn.execute("UPDATE pharmacies SET plan = ? WHERE id = ?", (plan, pharmacy_id))
+
+        if extend_trial_days is not None and extend_trial_days > 0:
+            new_end = (datetime.utcnow() + timedelta(days=extend_trial_days)).isoformat()
+            conn.execute(
+                "UPDATE pharmacies SET plan = 'trial', is_active = 1, trial_ends_at = ? WHERE id = ?",
+                (new_end, pharmacy_id),
+            )
+            conn.execute("UPDATE users SET is_active = 1 WHERE pharmacy_id = ?", (pharmacy_id,))
+
+        conn.commit()
+
+        row = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name, p.gln_number, p.plan,
+                   p.is_active, p.trial_ends_at, p.created_at,
+                   u.full_name, u.email, u.role
+            FROM pharmacies p
+            JOIN users u ON u.pharmacy_id = p.id
+            WHERE p.id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return None
+    item = dict(row)
+    item["trial_days_left"] = calc_trial_days_left(
+        item["plan"], item.get("trial_ends_at"), item["role"]
+    )
+    return item
+
+
+def _generate_invite_code() -> str:
+    chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "KRD-" + "".join(secrets.choice(chars) for _ in range(4))
+
+
+def create_sister_group(pharmacy_id: str, name: str) -> dict:
+    """Yeni bir kapalı kardeş eczane grubu oluşturur ve oluşturan eczaneyi üye yapar."""
+    group_id = str(uuid.uuid4())
+    now = datetime.utcnow().isoformat()
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Grup adı boş olamaz.")
+
+    with get_connection() as conn:
+        existing_member = conn.execute(
+            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if existing_member:
+            raise ValueError("Zaten bir kardeş eczane grubuna üyesiniz. Yeni grup kurmak için önce mevcut gruptan çıkın.")
+
+        invite_code = _generate_invite_code()
+        for _ in range(10):
+            collision = conn.execute(
+                "SELECT id FROM sister_groups WHERE invite_code = ?", (invite_code,)
+            ).fetchone()
+            if not collision:
+                break
+            invite_code = _generate_invite_code()
+
+        conn.execute(
+            """
+            INSERT INTO sister_groups (id, name, invite_code, created_by_pharmacy_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (group_id, clean_name, invite_code, pharmacy_id, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO sister_group_members (group_id, pharmacy_id, joined_at)
+            VALUES (?, ?, ?)
+            """,
+            (group_id, pharmacy_id, now),
+        )
+        conn.commit()
+
+    return get_sister_group_info(pharmacy_id)
+
+
+def join_sister_group(pharmacy_id: str, invite_code: str) -> dict:
+    """Davet koduyla mevcut bir kardeş eczane grubuna katılır."""
+    code = invite_code.strip().upper()
+    if not code:
+        raise ValueError("Lütfen geçerli bir davet kodu girin.")
+
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        existing_member = conn.execute(
+            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if existing_member:
+            raise ValueError("Zaten bir kardeş eczane grubuna üyesiniz. Önce mevcut gruptan çıkın.")
+
+        group = conn.execute(
+            "SELECT id FROM sister_groups WHERE invite_code = ?", (code,)
+        ).fetchone()
+        if not group:
+            raise ValueError("Bu davet koduna ait bir kardeş eczane grubu bulunamadı.")
+
+        conn.execute(
+            """
+            INSERT INTO sister_group_members (group_id, pharmacy_id, joined_at)
+            VALUES (?, ?, ?)
+            """,
+            (group["id"], pharmacy_id, now),
+        )
+        conn.commit()
+
+    return get_sister_group_info(pharmacy_id)
+
+
+def leave_sister_group(pharmacy_id: str) -> bool:
+    """Eczaneyi bulunduğu kardeş eczane grubundan çıkarır (son üye çıkarsa grubu siler)."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if not row:
+            return False
+
+        group_id = row["group_id"]
+        conn.execute("DELETE FROM sister_group_members WHERE pharmacy_id = ?", (pharmacy_id,))
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM sister_group_members WHERE group_id = ?",
+            (group_id,),
+        ).fetchone()[0]
+        if remaining == 0:
+            conn.execute("DELETE FROM sister_groups WHERE id = ?", (group_id,))
+        conn.commit()
+    return True
+
+
+def get_sister_group_info(pharmacy_id: str) -> Optional[dict]:
+    """Eczanenin üye olduğu kardeş eczane grubunu ve üye stok özetlerini döndürür."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT g.id, g.name, g.invite_code, g.created_by_pharmacy_id, g.created_at
+            FROM sister_group_members m
+            JOIN sister_groups g ON g.id = m.group_id
+            WHERE m.pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+        if not row:
+            return None
+
+        members = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id,
+                   p.name AS pharmacy_name,
+                   m.joined_at,
+                   COUNT(s.item_key) AS shared_items_count,
+                   MAX(s.updated_at) AS last_synced_at
+            FROM sister_group_members m
+            JOIN pharmacies p ON p.id = m.pharmacy_id
+            LEFT JOIN pharmacy_stock_snapshot s ON s.pharmacy_id = p.id
+            WHERE m.group_id = ?
+            GROUP BY p.id, p.name, m.joined_at
+            ORDER BY p.name ASC
+            """,
+            (row["id"],),
+        ).fetchall()
+
+    return {
+        "group_id": row["id"],
+        "name": row["name"],
+        "invite_code": row["invite_code"],
+        "created_at": row["created_at"],
+        "members": [dict(m) for m in members],
+    }
+
+
+def replace_pharmacy_stock_snapshot(pharmacy_id: str, items: List[dict]) -> dict:
+    """Eczanenin paylaştığı stok anlık görüntüsünü günceller (yalnızca barkod, ürün adı ve adet)."""
+    now = datetime.utcnow().isoformat()
+    deduped = {}
+    for item in items:
+        barcode = str(item.get("barcode") or "-").strip() or "-"
+        product_name = str(item.get("product_name") or "").strip()
+        stock = float(item.get("stock") or 0.0)
+        if not product_name:
+            continue
+        norm_name = product_name.casefold()
+        key = f"b:{barcode.lower()}" if barcode != "-" else f"n:{norm_name}"
+        deduped[key] = (pharmacy_id, key, barcode, product_name, stock, now)
+
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?", (pharmacy_id,))
+        if deduped:
+            conn.executemany(
+                """
+                INSERT INTO pharmacy_stock_snapshot
+                    (pharmacy_id, item_key, barcode, product_name, stock, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                list(deduped.values()),
+            )
+        conn.commit()
+
+    return {"shared_count": len(deduped), "updated_at": now}
+
+
+def clear_pharmacy_stock_snapshot(pharmacy_id: str) -> int:
+    """Eczanenin paylaştığı tüm stok kayıtlarını siler."""
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.commit()
+        return cur.rowcount
+
+
+def _get_group_member_rows(conn, pharmacy_id: str, include_self: bool = True) -> List[dict]:
+    grp = conn.execute(
+        "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+        (pharmacy_id,),
+    ).fetchone()
+    if not grp:
+        return []
+    if include_self:
+        rows = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name
+            FROM sister_group_members m
+            JOIN pharmacies p ON p.id = m.pharmacy_id
+            WHERE m.group_id = ?
+            """,
+            (grp["group_id"],),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name
+            FROM sister_group_members m
+            JOIN pharmacies p ON p.id = m.pharmacy_id
+            WHERE m.group_id = ? AND p.id != ?
+            """,
+            (grp["group_id"], pharmacy_id),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def search_sister_group_stock(pharmacy_id: str, query: str = "", limit: int = 200) -> dict:
+    """Gruptaki tüm eczanelerin birleştirilmiş stoğunu ve ürün bazlı dağılımını döndürür."""
+    q = query.strip().casefold()
+    with get_connection() as conn:
+        members = _get_group_member_rows(conn, pharmacy_id, include_self=True)
+        if not members:
+            return {"in_group": False, "items": [], "total_unique_products": 0, "total_group_units": 0.0}
+
+        member_ids = [m["pharmacy_id"] for m in members]
+        name_map = {m["pharmacy_id"]: m["pharmacy_name"] for m in members}
+        placeholders = ",".join("?" for _ in member_ids)
+
+        rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, item_key, barcode, product_name, stock, updated_at
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id IN ({placeholders})
+            """,
+            member_ids,
+        ).fetchall()
+
+    grouped = {}
+    for r in rows:
+        b = r["barcode"] or "-"
+        pn = r["product_name"] or ""
+        if q and (q not in b.casefold() and q not in pn.casefold()):
+            continue
+        key = f"b:{b.lower()}" if b != "-" else f"n:{pn.casefold()}"
+        if key not in grouped:
+            grouped[key] = {
+                "barcode": b,
+                "product_name": pn,
+                "total_stock": 0.0,
+                "positive_member_count": 0,
+                "members": [],
+            }
+        stock_val = float(r["stock"])
+        grouped[key]["total_stock"] += stock_val
+        if stock_val > 0:
+            grouped[key]["positive_member_count"] += 1
+        grouped[key]["members"].append(
+            {
+                "pharmacy_id": r["pharmacy_id"],
+                "pharmacy_name": name_map.get(r["pharmacy_id"], "Eczane"),
+                "stock": stock_val,
+                "updated_at": r["updated_at"],
+                "is_self": r["pharmacy_id"] == pharmacy_id,
+            }
+        )
+
+    items = list(grouped.values())
+    for item in items:
+        item["total_stock"] = round(item["total_stock"], 2)
+        item["members"].sort(key=lambda m: (-m["stock"], m["pharmacy_name"]))
+
+    # Ortak alım ve stok aramada önce toplam stoğu yüksek olanlar gelsin
+    items.sort(key=lambda x: (-x["total_stock"], x["product_name"].casefold()))
+    total_units = round(sum(max(0.0, x["total_stock"]) for x in items), 2)
+
+    return {
+        "in_group": True,
+        "items": items[:limit],
+        "total_unique_products": len(items),
+        "total_group_units": total_units,
+    }
+
+
+def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> dict:
+    """Günlük Sipariş listesindeki sıfır/az ürünlerin kardeş eczanelerdeki stoklarını döndürür."""
+    with get_connection() as conn:
+        siblings = _get_group_member_rows(conn, pharmacy_id, include_self=False)
+        if not siblings:
+            return {"in_group": False, "matches": {}}
+
+        sib_ids = [s["pharmacy_id"] for s in siblings]
+        name_map = {s["pharmacy_id"]: s["pharmacy_name"] for s in siblings}
+        placeholders = ",".join("?" for _ in sib_ids)
+        rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, barcode, product_name, stock, updated_at
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id IN ({placeholders}) AND stock > 0
+            """,
+            sib_ids,
+        ).fetchall()
+
+    by_barcode = {}
+    by_name = {}
+    for r in rows:
+        entry = {
+            "pharmacy_id": r["pharmacy_id"],
+            "pharmacy_name": name_map.get(r["pharmacy_id"], "Eczane"),
+            "stock": float(r["stock"]),
+            "updated_at": r["updated_at"],
+        }
+        b = (r["barcode"] or "-").strip().lower()
+        pn = (r["product_name"] or "").strip().casefold()
+        if b and b != "-":
+            by_barcode.setdefault(b, []).append(entry)
+        if pn:
+            by_name.setdefault(pn, []).append(entry)
+
+    matches = {}
+    for qi in query_items:
+        b = str(qi.get("barcode") or "-").strip()
+        pn = str(qi.get("product_name") or "").strip()
+        match_key = f"{b.lower()}||{pn.casefold()}"
+        found = by_barcode.get(b.lower(), []) if (b and b != "-") else []
+        if not found and pn:
+            found = by_name.get(pn.casefold(), [])
+        if found:
+            matches[match_key] = sorted(found, key=lambda x: (-x["stock"], x["pharmacy_name"]))
+
+    return {"in_group": True, "matches": matches}

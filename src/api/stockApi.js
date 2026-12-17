@@ -1,0 +1,175 @@
+import { clearAuthToken, getAuthToken } from "./authApi";
+
+const API_BASE = import.meta.env.VITE_API_URL || "/api";
+
+function _authHeaders(extra = {}) {
+  const token = getAuthToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+async function _handleError(response, fallbackMsg) {
+  if (response.status === 401) {
+    clearAuthToken();
+    window.dispatchEvent(new Event("eczane-auth-expired"));
+  }
+  let errorMessage = fallbackMsg;
+  try {
+    const errData = await response.json();
+    if (errData?.detail) errorMessage = errData.detail;
+  } catch {}
+  throw new Error(errorMessage);
+}
+
+export async function analyzeStockExcel(file, lowStockThreshold = 3) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("low_stock_threshold", String(lowStockThreshold));
+
+  const response = await fetch(`${API_BASE}/stock/analyze`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+
+  if (!response.ok) {
+    await _handleError(response, "Dosya analiz edilirken bir hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function analyzeStandaloneSales(file, periodDays, targetDays) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("period_days", String(periodDays));
+  formData.append("target_days", String(targetDays));
+
+  const response = await fetch(`${API_BASE}/stock/analyze-sales`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+
+  if (!response.ok) {
+    await _handleError(response, "Satış raporu analiz edilirken bir hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function simulatePriceHike(
+  file,
+  periodDays,
+  budgetTl,
+  expectedHikePct,
+  maxStockDays,
+  defaultUnitCost
+) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("period_days", String(periodDays));
+  formData.append("budget_tl", String(budgetTl));
+  formData.append("expected_hike_pct", String(expectedHikePct));
+  formData.append("max_stock_days", String(maxStockDays));
+  formData.append("default_unit_cost", String(defaultUnitCost));
+
+  const response = await fetch(`${API_BASE}/stock/simulate-hike`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+
+  if (!response.ok) {
+    await _handleError(response, "Zam simülasyonu hesaplanırken bir hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function analyzeDutyPrep(day1File, day2File, stockFile, safetyMultiplier) {
+  const formData = new FormData();
+  formData.append("day1_file", day1File);
+  if (day2File) formData.append("day2_file", day2File);
+  if (stockFile) formData.append("stock_file", stockFile);
+  formData.append("safety_multiplier", String(safetyMultiplier));
+
+  const response = await fetch(`${API_BASE}/stock/analyze-duty`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+
+  if (!response.ok) {
+    await _handleError(response, "Nöbet raporu analiz edilirken bir hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function analyzeRunout(
+  stockFile,
+  salesFile,
+  periodDays,
+  alertThresholdDays,
+  targetDays
+) {
+  const formData = new FormData();
+  formData.append("stock_file", stockFile);
+  formData.append("sales_file", salesFile);
+  formData.append("period_days", String(periodDays));
+  formData.append("alert_threshold_days", String(alertThresholdDays));
+  formData.append("target_days", String(targetDays));
+
+  const response = await fetch(`${API_BASE}/stock/analyze-runout`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+
+  if (!response.ok) {
+    await _handleError(response, "Tükenme analizi yapılırken bir hata oluştu.");
+  }
+  return response.json();
+}
+
+async function _downloadExcel(endpoint, payload, defaultFilename) {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    await _handleError(response, "Excel dosyası oluşturulamadı.");
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/);
+  const filename = match ? match[1] : defaultFilename;
+
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+export async function downloadOrderExcel(items) {
+  return _downloadExcel("/stock/export", { items }, "eczane_siparis_listesi.xlsx");
+}
+
+export async function downloadSalesAnalysisExcel(items) {
+  return _downloadExcel("/stock/export-sales", { items }, "eczane_satis_analizi.xlsx");
+}
+
+export async function downloadHikeSimulationExcel(items) {
+  return _downloadExcel("/stock/export-hike", { items }, "eczane_zam_oncesi_stok_plani.xlsx");
+}
+
+export async function downloadDutyPrepExcel(items) {
+  return _downloadExcel("/stock/export-duty", { items }, "eczane_nobet_hazirlik_listesi.xlsx");
+}
+
+export async function downloadRunoutExcel(items) {
+  return _downloadExcel("/stock/export-runout", { items }, "eczane_bitmeden_yakala.xlsx");
+}
