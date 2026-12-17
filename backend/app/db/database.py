@@ -168,15 +168,21 @@ def create_pharmacy_and_user(
         if existing:
             raise ValueError("Bu e-posta adresiyle kayıtlı bir hesap zaten mevcut.")
 
-        user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        if user_count == 0:
-            role = "admin"
-            plan = "pro"
-            trial_ends_at = None
-        else:
+        if settings.ADMIN_EMAIL:
+            # Sabit yönetici modu aktif: kayıt olan herkes normal eczane + 14 gün deneme olur
             role = "pharmacist"
             plan = "trial"
             trial_ends_at = (now_dt + timedelta(days=settings.TRIAL_DAYS)).isoformat()
+        else:
+            user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            if user_count == 0:
+                role = "admin"
+                plan = "pro"
+                trial_ends_at = None
+            else:
+                role = "pharmacist"
+                plan = "trial"
+                trial_ends_at = (now_dt + timedelta(days=settings.TRIAL_DAYS)).isoformat()
 
         conn.execute(
             """
@@ -727,3 +733,47 @@ def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> 
             matches[match_key] = sorted(found, key=lambda x: (-x["stock"], x["pharmacy_name"]))
 
     return {"in_group": True, "matches": matches}
+
+
+def ensure_configured_admin(hash_password_fn) -> None:
+    """ADMIN_EMAIL ve ADMIN_PASSWORD tanımlıysa sabit yönetici hesabını her açılışta garanti eder."""
+    admin_email = (settings.ADMIN_EMAIL or "").strip().lower()
+    admin_password = settings.ADMIN_PASSWORD or ""
+    if not admin_email or not admin_password:
+        return
+
+    now = datetime.utcnow().isoformat()
+    pw_hash = hash_password_fn(admin_password)
+
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id, pharmacy_id FROM users WHERE email = ?",
+            (admin_email,),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE users SET role = 'admin', is_active = 1, password_hash = ? WHERE id = ?",
+                (pw_hash, existing["id"]),
+            )
+            conn.execute(
+                "UPDATE pharmacies SET plan = 'pro', is_active = 1, trial_ends_at = NULL WHERE id = ?",
+                (existing["pharmacy_id"],),
+            )
+        else:
+            pharmacy_id = str(uuid.uuid4())
+            user_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO pharmacies (id, name, gln_number, plan, is_active, trial_ends_at, created_at)
+                VALUES (?, ?, NULL, 'pro', 1, NULL, ?)
+                """,
+                (pharmacy_id, settings.ADMIN_PHARMACY_NAME, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO users (id, pharmacy_id, full_name, email, password_hash, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, 'admin', 1, ?)
+                """,
+                (user_id, pharmacy_id, settings.ADMIN_FULL_NAME, admin_email, pw_hash, now),
+            )
+        conn.commit()

@@ -688,5 +688,45 @@ class TestStockAPI(unittest.TestCase):
         self.client.delete(f"/api/sister/group/leave?group_id={g2_id}", headers=headers_b)
 
 
+
+    def test_fixed_env_admin_account_and_no_first_user_admin(self):
+        from app.core.config import settings
+        from app.core.security import hash_password
+        from app.db.database import ensure_configured_admin
+
+        old_email, old_pw = settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD
+        try:
+            settings.ADMIN_EMAIL = "yonetici@eczaneasistan.com"
+            settings.ADMIN_PASSWORD = "SuperSecretAdminPassword123!"
+            ensure_configured_admin(hash_password)
+
+            # Sabit yönetici giriş yapabilmeli ve admin paneline erişebilmeli
+            login_adm = self.client.post(
+                "/api/auth/login",
+                json={"email": "yonetici@eczaneasistan.com", "password": "SuperSecretAdminPassword123!"},
+            )
+            self.assertEqual(login_adm.status_code, 200, login_adm.text)
+            self.assertEqual(login_adm.json()["user"]["role"], "admin")
+            adm_headers = {"Authorization": f"Bearer {login_adm.json()['access_token']}"}
+            adm_panel = self.client.get("/api/admin/pharmacies", headers=adm_headers)
+            self.assertEqual(adm_panel.status_code, 200)
+
+            # Yeni kayıt olan kullanıcı kesinlikle normal eczane + 14 gün deneme olmalı
+            reg = self.client.post(
+                "/api/auth/register",
+                json={
+                    "pharmacy_name": "Normal Eczane",
+                    "full_name": "Ecz. Normal",
+                    "email": "normal@eczane.com",
+                    "password": "password123",
+                },
+            )
+            self.assertEqual(reg.status_code, 201, reg.text)
+            self.assertEqual(reg.json()["user"]["role"], "pharmacist")
+            self.assertEqual(reg.json()["user"]["plan"], "trial")
+        finally:
+            settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD = old_email, old_pw
+
+
 if __name__ == "__main__":
     unittest.main()

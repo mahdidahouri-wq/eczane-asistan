@@ -3,11 +3,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import admin, auth, health, sister, stock
 from app.core.config import settings
-from app.db.database import init_db
+from app.core.security import hash_password
+from app.db.database import ensure_configured_admin, init_db
 
 
 def create_app() -> FastAPI:
     init_db()
+    ensure_configured_admin(hash_password)
 
     app = FastAPI(
         title=settings.APP_NAME,

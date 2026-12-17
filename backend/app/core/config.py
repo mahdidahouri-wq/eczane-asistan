@@ -22,6 +22,10 @@ class Settings:
     TRIAL_DAYS: int = int(os.getenv("TRIAL_DAYS", "14"))
     SQLITE_PATH: str = os.getenv("SQLITE_PATH", "eczane_asistan.db")
     DATABASE_URL: str = os.getenv("DATABASE_URL", "")
+    ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "").strip().lower()
+    ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "")
+    ADMIN_FULL_NAME: str = os.getenv("ADMIN_FULL_NAME", "Sistem Yöneticisi")
+    ADMIN_PHARMACY_NAME: str = os.getenv("ADMIN_PHARMACY_NAME", "Eczane Asistan Yönetim")
     MULTI_TENANT_ENABLED: bool = True
 
 
