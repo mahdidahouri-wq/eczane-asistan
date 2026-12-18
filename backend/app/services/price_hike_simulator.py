@@ -97,6 +97,7 @@ def simulate_price_hike_stock(
     expected_hike_pct: float = 25.0,
     max_stock_days: int = 45,
     default_unit_cost: float = 120.0,
+    strategy: str = "velocity",
 ) -> HikeSimulationResponse:
     """Zam öncesi bütçeyi en hızlı dönen ürünlere dağıtarak maksimum kâr simülasyonu üretir."""
     if not file_bytes:
@@ -144,6 +145,7 @@ def simulate_price_hike_stock(
 
     aggregated: Dict[str, Dict[str, object]] = {}
     cost_found_any = False
+    retail_found_any = False
 
     for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
@@ -162,6 +164,8 @@ def simulate_price_hike_stock(
 
         if cost_val is not None and cost_val > 0:
             cost_found_any = True
+        if retail_val is not None and retail_val > 0:
+            retail_found_any = True
 
         key = f"b:{barcode.lower()}" if barcode else f"n:{norm_name}"
         if key not in aggregated:
@@ -171,6 +175,8 @@ def simulate_price_hike_stock(
                 "total_sold": 0.0,
                 "cost_sum": 0.0,
                 "cost_qty": 0.0,
+                "retail_sum": 0.0,
+                "retail_qty": 0.0,
             }
         aggregated[key]["total_sold"] = float(aggregated[key]["total_sold"]) + qty
 
@@ -184,14 +190,36 @@ def simulate_price_hike_stock(
             aggregated[key]["cost_sum"] = float(aggregated[key]["cost_sum"]) + row_total_cost
             aggregated[key]["cost_qty"] = float(aggregated[key]["cost_qty"]) + qty
 
+        if retail_val is not None and retail_val > 0:
+            aggregated[key]["retail_sum"] = float(aggregated[key]["retail_sum"]) + (retail_val * qty)
+            aggregated[key]["retail_qty"] = float(aggregated[key]["retail_qty"]) + qty
+
     if not aggregated:
         raise ExcelProcessingError("Dosyada satışı pozitif olan ürün bulunamadı.")
 
-    # En hızlı dönen (günlük satış adedi yüksek) ürünlere öncelik ver
-    candidates = sorted(
-        aggregated.values(),
-        key=lambda x: (-float(x["total_sold"]), str(x["product_name"])),
-    )
+    # Stratejiye göre sırala (her iki modda da max_stock_days tavanı korunur)
+    def _candidate_roi(x: Dict[str, object]) -> float:
+        cq = float(x["cost_qty"])
+        uc = (float(x["cost_sum"]) / cq) if cq > 0 else float(default_unit_cost)
+        rq = float(x["retail_qty"])
+        us = (float(x["retail_sum"]) / rq) if rq > 0 else None
+        if uc <= 0:
+            return 0.0
+        if us is not None and us > 0:
+            post_sale = us * (1.0 + expected_hike_pct / 100.0)
+            return (post_sale - uc) / uc
+        return expected_hike_pct / 100.0
+
+    if strategy == "profit":
+        candidates = sorted(
+            aggregated.values(),
+            key=lambda x: (-_candidate_roi(x), -float(x["total_sold"]), str(x["product_name"])),
+        )
+    else:
+        candidates = sorted(
+            aggregated.values(),
+            key=lambda x: (-float(x["total_sold"]), str(x["product_name"])),
+        )
 
     remaining_budget = float(budget_tl)
     selected_items: List[HikeSimulationItem] = []
@@ -216,8 +244,19 @@ def simulate_price_hike_stock(
         if rec_qty <= 0:
             continue
 
+        retail_qty = float(entry["retail_qty"])
+        unit_sale = (float(entry["retail_sum"]) / retail_qty) if retail_qty > 0 else None
+        post_hike_sale = (
+            round(unit_sale * (1.0 + expected_hike_pct / 100.0), 2)
+            if unit_sale is not None and unit_sale > 0
+            else None
+        )
+
         allocated = round(rec_qty * unit_cost, 2)
-        gain = round(allocated * (expected_hike_pct / 100.0), 2)
+        if post_hike_sale is not None:
+            gain = round(rec_qty * (post_hike_sale - unit_cost), 2)
+        else:
+            gain = round(allocated * (expected_hike_pct / 100.0), 2)
         cover_days = round(rec_qty / daily_vel, 1) if daily_vel > 0 else float(max_stock_days)
 
         remaining_budget = round(remaining_budget - allocated, 2)
@@ -231,6 +270,8 @@ def simulate_price_hike_stock(
                 period_sold=round(sold, 2),
                 daily_velocity=round(daily_vel, 2),
                 unit_cost=round(unit_cost, 2),
+                unit_sale_price=round(unit_sale, 2) if unit_sale is not None else None,
+                post_hike_sale_price=post_hike_sale,
                 recommended_qty=rec_qty,
                 allocated_budget=allocated,
                 estimated_gain=gain,
@@ -250,6 +291,7 @@ def simulate_price_hike_stock(
         selected_products_count=len(selected_items),
         total_recommended_units=total_units,
         cost_column_detected=cost_found_any,
+        sale_price_column_detected=retail_found_any,
     )
 
     return HikeSimulationResponse(summary=summary, items=selected_items)

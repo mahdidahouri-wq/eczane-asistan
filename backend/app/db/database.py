@@ -129,6 +129,16 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS pharmacy_hike_simulations (
+                pharmacy_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS pharmacy_stock_history (
                 pharmacy_id TEXT NOT NULL,
                 item_key TEXT NOT NULL,
@@ -1100,6 +1110,42 @@ def dismiss_threshold_suggestion(pharmacy_id: str, item_key: str) -> bool:
             WHERE pharmacy_id = ? AND item_key = ?
             """,
             (now, pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def save_hike_simulation(pharmacy_id: str, payload_json: str) -> str:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pharmacy_hike_simulations WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.execute(
+            """
+            INSERT INTO pharmacy_hike_simulations (pharmacy_id, payload_json, updated_at)
+            VALUES (?, ?, ?)
+            """,
+            (pharmacy_id, payload_json, now),
+        )
+        conn.commit()
+    return now
+
+
+def get_hike_simulation(pharmacy_id: str) -> Optional[dict]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT payload_json, updated_at FROM pharmacy_hike_simulations WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {"payload_json": row["payload_json"], "updated_at": row["updated_at"]}
+
+
+def delete_hike_simulation(pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_hike_simulations WHERE pharmacy_id = ?",
+            (pharmacy_id,),
         )
         conn.commit()
         return (cur.rowcount or 0) > 0

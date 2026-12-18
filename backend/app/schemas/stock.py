@@ -101,6 +101,8 @@ class HikeSimulationItem(BaseModel):
     period_sold: float
     daily_velocity: float
     unit_cost: float
+    unit_sale_price: Optional[float] = None
+    post_hike_sale_price: Optional[float] = None
     recommended_qty: int
     allocated_budget: float
     estimated_gain: float
@@ -120,6 +122,7 @@ class HikeSimulationSummary(BaseModel):
     selected_products_count: int
     total_recommended_units: int
     cost_column_detected: bool
+    sale_price_column_detected: bool = False
 
 
 class HikeSimulationResponse(BaseModel):

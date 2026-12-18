@@ -1,5 +1,10 @@
-import React, { useRef, useState } from "react";
-import { downloadHikeSimulationExcel, simulatePriceHike } from "../api/stockApi";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  deleteLatestHikeSimulation,
+  downloadHikeSimulationExcel,
+  fetchLatestHikeSimulation,
+  simulatePriceHike,
+} from "../api/stockApi";
 
 export default function PriceHikeTab() {
   const inputRef = useRef(null);
@@ -8,12 +13,37 @@ export default function PriceHikeTab() {
   const [expectedHikePct, setExpectedHikePct] = useState(25);
   const [maxStockDays, setMaxStockDays] = useState(45);
   const [defaultUnitCost, setDefaultUnitCost] = useState(120);
+  const [strategy, setStrategy] = useState("profit");
 
   const [dragActive, setDragActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [savedAt, setSavedAt] = useState(null);
+  const [isClearing, setIsClearing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchLatestHikeSimulation()
+      .then((data) => {
+        if (!active || !data?.found || !data.result) return;
+        setResult(data.result);
+        setSavedAt(data.updated_at || null);
+        if (data.params) {
+          if (data.params.period_days != null) setPeriodDays(Number(data.params.period_days));
+          if (data.params.budget_tl != null) setBudgetTl(Number(data.params.budget_tl));
+          if (data.params.expected_hike_pct != null) setExpectedHikePct(Number(data.params.expected_hike_pct));
+          if (data.params.max_stock_days != null) setMaxStockDays(Number(data.params.max_stock_days));
+          if (data.params.default_unit_cost != null) setDefaultUnitCost(Number(data.params.default_unit_cost));
+          if (data.params.strategy) setStrategy(data.params.strategy);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const formatTl = (val) =>
     new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(val || 0);
@@ -29,14 +59,30 @@ export default function PriceHikeTab() {
         budgetTl,
         expectedHikePct,
         maxStockDays,
-        defaultUnitCost
+        defaultUnitCost,
+        strategy
       );
       setResult(data);
+      setSavedAt(new Date().toISOString());
     } catch (err) {
       setResult(null);
       setError(err.message || "Simülasyon hesaplanırken hata oluştu.");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleClearSaved = async () => {
+    setError("");
+    setIsClearing(true);
+    try {
+      await deleteLatestHikeSimulation();
+      setResult(null);
+      setSavedAt(null);
+    } catch (err) {
+      setError(err.message || "Kayıtlı simülasyon temizlenemedi.");
+    } finally {
+      setIsClearing(false);
     }
   };
 
@@ -67,12 +113,16 @@ export default function PriceHikeTab() {
         </div>
 
         <div className="summary-card green">
-          <span className="card-label">Tahmini Zam Avantajı (Kâr)</span>
+          <span className="card-label">Tahmini Toplam Kâr</span>
           <span className="card-value">
             {summary ? formatTl(summary.estimated_total_gain_tl) : "0 ₺"}
           </span>
           <span className="card-hint">
-            {summary ? `%${summary.expected_hike_pct} zam beklentisiyle` : "Hızlı dönen ürünlerden kazanç"}
+            {summary
+              ? summary.sale_price_column_detected
+                ? `Eski alış → %${summary.expected_hike_pct} zamlı satıştan`
+                : `%${summary.expected_hike_pct} zam beklentisiyle (maliyet bazlı)`
+              : "Eski alış ve zam sonrası satış farkı"}
           </span>
         </div>
 
@@ -156,6 +206,19 @@ export default function PriceHikeTab() {
           </div>
 
           <div className="control-group">
+            <label htmlFor="hike-strategy">Dağıtım Stratejisi</label>
+            <select
+              id="hike-strategy"
+              value={strategy}
+              onChange={(e) => setStrategy(e.target.value)}
+              disabled={isLoading}
+            >
+              <option value="profit">Maksimum Kâr Öncelikli</option>
+              <option value="velocity">En Hızlı Dönen (Güvenli)</option>
+            </select>
+          </div>
+
+          <div className="control-group">
             <label htmlFor="hike-cost">Varsayılan Kutu Maliyeti (TL)</label>
             <input
               id="hike-cost"
@@ -227,20 +290,31 @@ export default function PriceHikeTab() {
             <div>
               <h2 className="table-title">Önerilen Zam Öncesi Stok Planı</h2>
               <span className="card-hint">
-                {summary.cost_column_detected
-                  ? "Dosyadaki gerçek alış fiyatları kullanıldı"
-                  : `Fiyat sütunu bulunamadı; varsayılan ${defaultUnitCost} TL maliyet kullanıldı`}
+                {summary.cost_column_detected ? "Gerçek alış maliyeti" : `Varsayılan ${defaultUnitCost} TL maliyet`}
+                {summary.sale_price_column_detected
+                  ? " ve zam sonrası satış fiyatı farkından hesaplandı"
+                  : " (satış fiyatı sütunu bulunamadığı için maliyet üzerinden tahmin edildi)"}
               </span>
             </div>
 
-            <button
-              type="button"
-              className="btn btn-success"
-              onClick={handleExport}
-              disabled={isExporting || result.items.length === 0}
-            >
-              {isExporting ? "Hazırlanıyor..." : "Planı Excel İndir (.xlsx)"}
-            </button>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={handleExport}
+                disabled={isExporting || result.items.length === 0}
+              >
+                {isExporting ? "Hazırlanıyor..." : "Planı Excel İndir (.xlsx)"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={handleClearSaved}
+                disabled={isClearing}
+              >
+                {isClearing ? "Temizleniyor..." : "Veriyi Temizle"}
+              </button>
+            </div>
           </div>
 
           <div className="table-wrap">
@@ -250,7 +324,8 @@ export default function PriceHikeTab() {
                   <th>Barkod</th>
                   <th>Ürün Adı</th>
                   <th style={{ textAlign: "center" }}>Günlük Hız</th>
-                  <th style={{ textAlign: "center" }}>Birim Maliyet</th>
+                  <th style={{ textAlign: "center" }}>Eski Alış</th>
+                  {summary.sale_price_column_detected && <th style={{ textAlign: "center" }}>Eski / Zamlı Satış</th>}
                   <th style={{ textAlign: "center" }}>Önerilen Adet</th>
                   <th style={{ textAlign: "center" }}>Ayrılan Bütçe</th>
                   <th style={{ textAlign: "center" }}>Tahmini Kazanç</th>
@@ -263,6 +338,13 @@ export default function PriceHikeTab() {
                     <td>{item.product_name}</td>
                     <td style={{ textAlign: "center" }}>{item.daily_velocity}</td>
                     <td style={{ textAlign: "center" }}>{formatTl(item.unit_cost)}</td>
+                    {summary.sale_price_column_detected && (
+                      <td style={{ textAlign: "center" }}>
+                        {item.unit_sale_price != null && item.post_hike_sale_price != null
+                          ? `${formatTl(item.unit_sale_price)} → ${formatTl(item.post_hike_sale_price)}`
+                          : "-"}
+                      </td>
+                    )}
                     <td style={{ textAlign: "center" }}>
                       <span className="stock-badge recommended">{item.recommended_qty}</span>
                     </td>

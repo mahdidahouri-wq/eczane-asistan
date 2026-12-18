@@ -309,17 +309,17 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`tab-btn ${activeTab === "hike" ? "active" : ""}`}
-                onClick={() => setActiveTab("hike")}
-              >
-                Zam Öncesi Simülatör
-              </button>
-              <button
-                type="button"
                 className={`tab-btn ${activeTab === "duty" ? "active" : ""}`}
                 onClick={() => setActiveTab("duty")}
               >
                 Nöbet Hazırlığı
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${activeTab === "hike" ? "active" : ""}`}
+                onClick={() => setActiveTab("hike")}
+              >
+                Zam Öncesi Simülatör
               </button>
               <button
                 type="button"

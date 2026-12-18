@@ -61,7 +61,8 @@ export async function simulatePriceHike(
   budgetTl,
   expectedHikePct,
   maxStockDays,
-  defaultUnitCost
+  defaultUnitCost,
+  strategy = "velocity"
 ) {
   const formData = new FormData();
   formData.append("file", file);
@@ -70,6 +71,7 @@ export async function simulatePriceHike(
   formData.append("expected_hike_pct", String(expectedHikePct));
   formData.append("max_stock_days", String(maxStockDays));
   formData.append("default_unit_cost", String(defaultUnitCost));
+  formData.append("strategy", strategy);
 
   const response = await fetch(`${API_BASE}/stock/simulate-hike`, {
     method: "POST",
@@ -239,6 +241,27 @@ export async function dismissThresholdSuggestion(itemKey) {
   });
   if (!response.ok) {
     await _handleError(response, "Öneri yoksayılamadı.");
+  }
+  return response.json();
+}
+
+export async function fetchLatestHikeSimulation() {
+  const response = await fetch(`${API_BASE}/stock/hike-simulation/latest`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    return { found: false, params: null, result: null, updated_at: null };
+  }
+  return response.json();
+}
+
+export async function deleteLatestHikeSimulation() {
+  const response = await fetch(`${API_BASE}/stock/hike-simulation/latest`, {
+    method: "DELETE",
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Kayıtlı simülasyon silinemedi.");
   }
   return response.json();
 }

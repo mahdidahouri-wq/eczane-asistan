@@ -9,6 +9,9 @@ from app.core.security import get_current_user
 from app.core.exceptions import ExcelProcessingError
 from app.db.database import (
     add_ignored_product,
+    delete_hike_simulation,
+    get_hike_simulation,
+    save_hike_simulation,
     dismiss_threshold_suggestion,
     get_ignored_item_keys,
     list_ignored_products,
@@ -142,6 +145,8 @@ async def simulate_hike(
     expected_hike_pct: float = Form(25.0),
     max_stock_days: int = Form(45),
     default_unit_cost: float = Form(120.0),
+    strategy: str = Form("velocity"),
+    current_user: dict = Depends(get_current_user),
 ):
     """İlaç zammı öncesi bütçeyi en hızlı dönen ürünlere dağıtarak akıllı stok planı oluşturur."""
     filename = file.filename or "satis_raporu"
@@ -154,7 +159,8 @@ async def simulate_hike(
 
     content = await file.read()
     try:
-        return simulate_price_hike_stock(
+        clean_strategy = "profit" if strategy == "profit" else "velocity"
+        sim_result = simulate_price_hike_stock(
             file_bytes=content,
             filename=filename,
             period_days=period_days,
@@ -162,7 +168,24 @@ async def simulate_hike(
             expected_hike_pct=expected_hike_pct,
             max_stock_days=max_stock_days,
             default_unit_cost=default_unit_cost,
+            strategy=clean_strategy,
         )
+        try:
+            saved_payload = {
+                "params": {
+                    "period_days": period_days,
+                    "budget_tl": budget_tl,
+                    "expected_hike_pct": expected_hike_pct,
+                    "max_stock_days": max_stock_days,
+                    "default_unit_cost": default_unit_cost,
+                    "strategy": clean_strategy,
+                },
+                "result": sim_result.model_dump(),
+            }
+            save_hike_simulation(current_user["pharmacy_id"], json.dumps(saved_payload, ensure_ascii=False))
+        except Exception:
+            pass
+        return sim_result
     except ExcelProcessingError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -387,3 +410,26 @@ def dismiss_suggestion(payload: DismissThresholdRequest, current_user: dict = De
     if not dismissed:
         raise HTTPException(status_code=404, detail="Ürün geçmiş kaydı bulunamadı.")
     return {"message": "Eşik önerisi yoksayıldı."}
+
+
+@router.get("/hike-simulation/latest")
+def get_latest_hike_simulation(current_user: dict = Depends(get_current_user)):
+    saved = get_hike_simulation(current_user["pharmacy_id"])
+    if not saved:
+        return {"found": False, "params": None, "result": None, "updated_at": None}
+    try:
+        parsed = json.loads(saved["payload_json"])
+    except Exception:
+        return {"found": False, "params": None, "result": None, "updated_at": None}
+    return {
+        "found": True,
+        "params": parsed.get("params"),
+        "result": parsed.get("result"),
+        "updated_at": saved["updated_at"],
+    }
+
+
+@router.delete("/hike-simulation/latest")
+def clear_latest_hike_simulation(current_user: dict = Depends(get_current_user)):
+    delete_hike_simulation(current_user["pharmacy_id"])
+    return {"message": "Kayıtlı zam simülasyonu verileri temizlendi."}
