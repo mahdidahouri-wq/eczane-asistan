@@ -38,6 +38,7 @@ COST_EXACT = {
 }
 COST_PARTIAL = ("alis fiyat", "maliyet", "birim fiyat", "depo fiyat", "fiyat")
 RETAIL_PRICE_EXACT = {"fiyati", "satis fiyati", "satis fiyat", "etiket fiyati", "psf"}
+TOTAL_SALE_EXACT = {"tutari", "tutar", "satis tutari", "satis tutar", "toplam tutar", "ciro"}
 
 
 def _detect_hike_columns(
@@ -75,7 +76,10 @@ def _detect_hike_columns(
             elif any(p in norm for p in SALES_QTY_PARTIAL) and 6 > q_score:
                 qty_idx, q_score = idx, 6
 
-        if norm in RETAIL_PRICE_EXACT and retail_price_idx is None:
+        if norm in RETAIL_PRICE_EXACT:
+            retail_price_idx = idx
+            cost_norm_name = cost_norm_name  # keep unchanged
+        elif retail_price_idx is None and norm in TOTAL_SALE_EXACT:
             retail_price_idx = idx
 
         if "toplam" not in norm and "kdv" not in norm:
@@ -138,6 +142,12 @@ def simulate_price_hike_stock(
             best_cols = cols
 
     barcode_idx, name_idx, qty_idx, cost_idx, retail_price_idx, cost_norm_name, _ = best_cols
+    retail_norm_name = (
+        _normalize_header(raw_df.iloc[best_row_idx].iloc[retail_price_idx])
+        if retail_price_idx is not None
+        else ""
+    )
+    retail_is_row_total = retail_norm_name in TOTAL_SALE_EXACT
     if best_row_idx == -1 or qty_idx is None:
         raise ExcelProcessingError(
             "Dosyada 'Satış Miktarı' sütunu tespit edilemedi. Lütfen geçerli bir satış raporu yükleyin."
@@ -191,7 +201,8 @@ def simulate_price_hike_stock(
             aggregated[key]["cost_qty"] = float(aggregated[key]["cost_qty"]) + qty
 
         if retail_val is not None and retail_val > 0:
-            aggregated[key]["retail_sum"] = float(aggregated[key]["retail_sum"]) + (retail_val * qty)
+            row_total_sale = retail_val if retail_is_row_total else (retail_val * qty)
+            aggregated[key]["retail_sum"] = float(aggregated[key]["retail_sum"]) + row_total_sale
             aggregated[key]["retail_qty"] = float(aggregated[key]["retail_qty"]) + qty
 
     if not aggregated:
