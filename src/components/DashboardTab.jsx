@@ -67,9 +67,9 @@ export default function DashboardTab({
     if (!analysis) {
       items.push({
         tone: "info",
-        text: "Bugün henüz günlük stok Excel'i yüklenmedi. Günlük Sipariş sekmesinden dosyanızı yükleyerek başlayabilirsiniz.",
-        actionLabel: "Excel Yükle",
-        tab: "daily",
+        text: "Güncel stok ve satış dosyanızı Kardeş Eczaneler bölümünden paylaşarak grubunuzdaki stokları güncel tutabilirsiniz.",
+        actionLabel: "Stok Paylaş",
+        tab: "sister",
       });
     } else if ((analysis.summary?.zero_stock_count || 0) > 0) {
       items.push({
@@ -208,32 +208,6 @@ export default function DashboardTab({
             {ignoredProducts.length} ürün
           </span>
           <span className="card-hint">&quot;Bir Daha Önerme&quot; listesi</span>
-        </div>
-      </section>
-
-      <section className="panel" aria-label="Hızlı İşlemler" style={{ marginBottom: "16px" }}>
-        <h2 className="table-title" style={{ marginTop: 0, marginBottom: "12px" }}>
-          Hızlı İşlemler
-        </h2>
-        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigateTab("daily")}>
-            Günlük Excel Yükle
-          </button>
-          <button type="button" className="btn btn-success" onClick={() => onNavigateTab("sister")}>
-            Ortak Alım &amp; MF
-          </button>
-          <button type="button" className="btn btn-outline" onClick={() => onNavigateTab("runout")}>
-            Bitmeden Yakala
-          </button>
-          <button type="button" className="btn btn-outline" onClick={() => onNavigateTab("analysis")}>
-            Haftalık &amp; Aylık Analiz
-          </button>
-          <button type="button" className="btn btn-outline" onClick={() => onNavigateTab("hike")}>
-            Zam Simülatörü
-          </button>
-          <button type="button" className="btn btn-outline" onClick={() => onNavigateTab("duty")}>
-            Nöbet Hazırlığı
-          </button>
         </div>
       </section>
 
