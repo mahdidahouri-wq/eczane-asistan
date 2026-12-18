@@ -12,6 +12,34 @@ function _itemExcludeKey(item) {
   return (item.product_name || "").trim();
 }
 
+function _matchesExcluded(item, excludedList) {
+  if (!excludedList || excludedList.length === 0) return false;
+  const set = new Set(excludedList.map((x) => String(x || "").trim().toLowerCase()));
+  const bc = String(item.barcode || "").trim().toLowerCase();
+  const nm = String(item.product_name || "").trim().toLowerCase();
+  return (bc && bc !== "-" && set.has(bc)) || set.has(nm);
+}
+
+function _recomputeResult(prevResult, nextItems, excludedCount) {
+  const used = nextItems.reduce((acc, it) => acc + Number(it.allocated_budget || 0), 0);
+  const gain = nextItems.reduce((acc, it) => acc + Number(it.estimated_gain || 0), 0);
+  const units = nextItems.reduce((acc, it) => acc + Number(it.recommended_qty || 0), 0);
+  const budget = Number(prevResult.summary.budget_tl || 0);
+  return {
+    ...prevResult,
+    items: nextItems,
+    summary: {
+      ...prevResult.summary,
+      used_budget_tl: Math.round(used * 100) / 100,
+      remaining_budget_tl: Math.round((budget - used) * 100) / 100,
+      estimated_total_gain_tl: Math.round(gain * 100) / 100,
+      selected_products_count: nextItems.length,
+      total_recommended_units: units,
+      excluded_count: excludedCount,
+    },
+  };
+}
+
 export default function PriceHikeTab() {
   const inputRef = useRef(null);
   const [periodDays, setPeriodDays] = useState(90);
@@ -103,11 +131,44 @@ export default function PriceHikeTab() {
     setExcludedItems(nextExcluded);
     setExcludedLabels((prev) => ({ ...prev, [key]: item.product_name }));
 
+    // Çıkarılan ürünü beklemeden listeden düşür
+    if (result) {
+      const filteredItems = result.items.filter((it) => !_matchesExcluded(it, nextExcluded));
+      setResult(_recomputeResult(result, filteredItems, nextExcluded.length));
+    }
+
     if (lastFile) {
-      await runSimulation(lastFile, nextExcluded);
+      setError("");
+      setIsLoading(true);
+      try {
+        const data = await simulatePriceHike(
+          lastFile,
+          periodDays,
+          budgetTl,
+          expectedHikePct,
+          maxStockDays,
+          defaultUnitCost,
+          strategy,
+          minMonthlySales,
+          nextExcluded
+        );
+        // Backend henüz eski sürümdeyse veya eşleşmeyen satır varsa istemci tarafında da temizle
+        const cleanItems = (data.items || []).filter((it) => !_matchesExcluded(it, nextExcluded));
+        const finalData =
+          cleanItems.length !== (data.items || []).length
+            ? _recomputeResult(data, cleanItems, nextExcluded.length)
+            : data;
+        setResult(finalData);
+        setSavedAt(new Date().toISOString());
+      } catch (err) {
+        setError(err.message || "Bütçe yeniden dağıtılırken hata oluştu.");
+      } finally {
+        setIsLoading(false);
+      }
     } else {
+      const freed = Number(item.allocated_budget || 0);
       setError(
-        "Sayfa yenilendiği için ham Excel hafızada değil. Çıkarılan ürünün bütçesini diğer ürünlere dağıtmak için Excel dosyasını bir kez daha seçin."
+        `${item.product_name} listeden çıkarıldı (${formatTl(freed)} serbest kaldı). Bu tutarın sıradaki ürünlere otomatik dağıtılması için Excel dosyasını bir kez daha seçin.`
       );
     }
   };
@@ -455,69 +516,86 @@ export default function PriceHikeTab() {
           )}
 
           <div className="table-wrap">
-            <table>
+            <table style={{ fontSize: "13px" }}>
               <thead>
                 <tr>
-                  <th>Barkod</th>
-                  <th>Ürün Adı</th>
-                  <th style={{ textAlign: "center" }}>Günlük Hız</th>
-                  {summary.stock_column_detected && <th style={{ textAlign: "center" }}>Mevcut Stok</th>}
-                  <th style={{ textAlign: "center" }}>Eski Alış</th>
-                  {summary.sale_price_column_detected && <th style={{ textAlign: "center" }}>Eski / Zamlı Satış</th>}
-                  <th style={{ textAlign: "center" }}>Önerilen Adet</th>
-                  <th style={{ textAlign: "center" }}>Ayrılan Bütçe</th>
-                  <th style={{ textAlign: "center" }}>Tahmini Kazanç</th>
-                  <th style={{ textAlign: "center" }}>İşlem</th>
+                  <th style={{ width: "40px", textAlign: "center", padding: "10px 6px" }} title="Listeden çıkar">Sil</th>
+                  {result.items.some((it) => it.barcode && it.barcode !== "-") && (
+                    <th style={{ padding: "10px 8px" }}>Barkod</th>
+                  )}
+                  <th style={{ padding: "10px 8px" }}>Ürün Adı</th>
+                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Hız/Gün</th>
+                  {summary.stock_column_detected && (
+                    <th style={{ textAlign: "center", padding: "10px 6px" }}>Stok</th>
+                  )}
+                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Alış</th>
+                  {summary.sale_price_column_detected && (
+                    <th style={{ textAlign: "center", padding: "10px 6px" }}>Satış → Zamlı</th>
+                  )}
+                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Öneri</th>
+                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Bütçe</th>
+                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Kâr</th>
                 </tr>
               </thead>
               <tbody>
-                {result.items.map((item, idx) => (
-                  <tr key={`${item.barcode}-${item.product_name}-${idx}`}>
-                    <td className="mono">{item.barcode}</td>
-                    <td>{item.product_name}</td>
-                    <td style={{ textAlign: "center" }}>{item.daily_velocity}</td>
-                    {summary.stock_column_detected && (
-                      <td style={{ textAlign: "center" }}>{item.current_stock ?? "-"}</td>
-                    )}
-                    <td style={{ textAlign: "center" }}>{formatTl(item.unit_cost)}</td>
-                    {summary.sale_price_column_detected && (
-                      <td style={{ textAlign: "center" }}>
-                        {item.unit_sale_price != null && item.post_hike_sale_price != null
-                          ? `${formatTl(item.unit_sale_price)} → ${formatTl(item.post_hike_sale_price)}`
-                          : "-"}
+                {result.items
+                  .filter((it) => !_matchesExcluded(it, excludedItems))
+                  .map((item, idx) => (
+                    <tr key={`${item.barcode}-${item.product_name}-${idx}`}>
+                      <td style={{ textAlign: "center", padding: "8px 6px" }}>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveItem(item)}
+                          disabled={isLoading}
+                          title="Listeden çıkar ve bütçeyi diğer ürünlere dağıt"
+                          aria-label={`${item.product_name} çıkar`}
+                          style={{
+                            width: "26px",
+                            height: "26px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            padding: 0,
+                            fontSize: "16px",
+                            lineHeight: 1,
+                            fontWeight: 700,
+                            borderRadius: "6px",
+                            border: "1px solid #fca5a5",
+                            background: "#fef2f2",
+                            color: "#dc2626",
+                            cursor: isLoading ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          ×
+                        </button>
                       </td>
-                    )}
-                    <td style={{ textAlign: "center" }}>
-                      <span className="stock-badge recommended">{item.recommended_qty}</span>
-                    </td>
-                    <td style={{ textAlign: "center", fontWeight: 600 }}>
-                      {formatTl(item.allocated_budget)}
-                    </td>
-                    <td style={{ textAlign: "center", color: "var(--green)", fontWeight: 700 }}>
-                      +{formatTl(item.estimated_gain)}
-                    </td>
-                    <td style={{ textAlign: "center" }}>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem(item)}
-                        disabled={isLoading}
-                        title="Listeden çıkar ve bütçeyi diğer ürünlere dağıt"
-                        style={{
-                          padding: "4px 10px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          borderRadius: "6px",
-                          border: "1px solid #fecaca",
-                          background: "#fef2f2",
-                          color: "#b91c1c",
-                          cursor: isLoading ? "not-allowed" : "pointer",
-                        }}
-                      >
-                        Çıkar
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      {result.items.some((it) => it.barcode && it.barcode !== "-") && (
+                        <td className="mono" style={{ padding: "8px 8px" }}>{item.barcode}</td>
+                      )}
+                      <td style={{ padding: "8px 8px", maxWidth: "240px" }}>{item.product_name}</td>
+                      <td style={{ textAlign: "center", padding: "8px 6px" }}>{item.daily_velocity}</td>
+                      {summary.stock_column_detected && (
+                        <td style={{ textAlign: "center", padding: "8px 6px" }}>{item.current_stock ?? "-"}</td>
+                      )}
+                      <td style={{ textAlign: "center", padding: "8px 6px", whiteSpace: "nowrap" }}>{formatTl(item.unit_cost)}</td>
+                      {summary.sale_price_column_detected && (
+                        <td style={{ textAlign: "center", padding: "8px 6px", whiteSpace: "nowrap" }}>
+                          {item.unit_sale_price != null && item.post_hike_sale_price != null
+                            ? `${formatTl(item.unit_sale_price)} → ${formatTl(item.post_hike_sale_price)}`
+                            : "-"}
+                        </td>
+                      )}
+                      <td style={{ textAlign: "center", padding: "8px 6px" }}>
+                        <span className="stock-badge recommended">{item.recommended_qty}</span>
+                      </td>
+                      <td style={{ textAlign: "center", padding: "8px 6px", fontWeight: 600, whiteSpace: "nowrap" }}>
+                        {formatTl(item.allocated_budget)}
+                      </td>
+                      <td style={{ textAlign: "center", padding: "8px 6px", color: "var(--green)", fontWeight: 700, whiteSpace: "nowrap" }}>
+                        +{formatTl(item.estimated_gain)}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
