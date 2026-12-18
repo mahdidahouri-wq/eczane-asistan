@@ -14,6 +14,7 @@ export default function PriceHikeTab() {
   const [maxStockDays, setMaxStockDays] = useState(45);
   const [defaultUnitCost, setDefaultUnitCost] = useState(120);
   const [strategy, setStrategy] = useState("profit");
+  const [minMonthlySales, setMinMonthlySales] = useState(3);
 
   const [dragActive, setDragActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -37,6 +38,7 @@ export default function PriceHikeTab() {
           if (data.params.max_stock_days != null) setMaxStockDays(Number(data.params.max_stock_days));
           if (data.params.default_unit_cost != null) setDefaultUnitCost(Number(data.params.default_unit_cost));
           if (data.params.strategy) setStrategy(data.params.strategy);
+          if (data.params.min_monthly_sales != null) setMinMonthlySales(Number(data.params.min_monthly_sales));
         }
       })
       .catch(() => {});
@@ -60,7 +62,8 @@ export default function PriceHikeTab() {
         expectedHikePct,
         maxStockDays,
         defaultUnitCost,
-        strategy
+        strategy,
+        minMonthlySales
       );
       setResult(data);
       setSavedAt(new Date().toISOString());
@@ -215,6 +218,22 @@ export default function PriceHikeTab() {
             >
               <option value="profit">Maksimum Kâr Öncelikli</option>
               <option value="velocity">En Hızlı Dönen (Güvenli)</option>
+            </select>
+          </div>
+
+          <div className="control-group">
+            <label htmlFor="hike-min-sales">Min. Aylık Satış Filtresi</label>
+            <select
+              id="hike-min-sales"
+              value={minMonthlySales}
+              onChange={(e) => setMinMonthlySales(Number(e.target.value))}
+              disabled={isLoading}
+            >
+              <option value={0}>Filtre yok (tüm ürünler)</option>
+              <option value={1}>En az 1 kutu/ay</option>
+              <option value={3}>En az 3 kutu/ay (Önerilen)</option>
+              <option value={5}>En az 5 kutu/ay</option>
+              <option value={10}>En az 10 kutu/ay</option>
             </select>
           </div>
 

@@ -102,6 +102,7 @@ def simulate_price_hike_stock(
     max_stock_days: int = 45,
     default_unit_cost: float = 120.0,
     strategy: str = "velocity",
+    min_monthly_sales: float = 3.0,
 ) -> HikeSimulationResponse:
     """Zam öncesi bütçeyi en hızlı dönen ürünlere dağıtarak maksimum kâr simülasyonu üretir."""
     if not file_bytes:
@@ -208,8 +209,18 @@ def simulate_price_hike_stock(
     if not aggregated:
         raise ExcelProcessingError("Dosyada satışı pozitif olan ürün bulunamadı.")
 
+    # Yavaş dönen (aylık satış eşiğinin altındaki) ürünleri ele
+    filtered_values = [
+        x for x in aggregated.values()
+        if ((float(x["total_sold"]) / period_days) * 30.0) >= float(min_monthly_sales)
+    ]
+    if not filtered_values:
+        filtered_values = list(aggregated.values())
+
     # Stratejiye göre sırala (her iki modda da max_stock_days tavanı korunur)
-    def _candidate_roi(x: Dict[str, object]) -> float:
+    def _candidate_daily_profit(x: Dict[str, object]) -> float:
+        sold_val = float(x["total_sold"])
+        daily_v = sold_val / period_days
         cq = float(x["cost_qty"])
         uc = (float(x["cost_sum"]) / cq) if cq > 0 else float(default_unit_cost)
         rq = float(x["retail_qty"])
@@ -218,17 +229,19 @@ def simulate_price_hike_stock(
             return 0.0
         if us is not None and us > 0:
             post_sale = us * (1.0 + expected_hike_pct / 100.0)
-            return (post_sale - uc) / uc
-        return expected_hike_pct / 100.0
+            unit_profit = post_sale - uc
+        else:
+            unit_profit = uc * (expected_hike_pct / 100.0)
+        return daily_v * max(0.0, unit_profit)
 
     if strategy == "profit":
         candidates = sorted(
-            aggregated.values(),
-            key=lambda x: (-_candidate_roi(x), -float(x["total_sold"]), str(x["product_name"])),
+            filtered_values,
+            key=lambda x: (-_candidate_daily_profit(x), -float(x["total_sold"]), str(x["product_name"])),
         )
     else:
         candidates = sorted(
-            aggregated.values(),
+            filtered_values,
             key=lambda x: (-float(x["total_sold"]), str(x["product_name"])),
         )
 

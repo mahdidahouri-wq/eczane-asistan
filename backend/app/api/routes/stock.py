@@ -146,6 +146,7 @@ async def simulate_hike(
     max_stock_days: int = Form(45),
     default_unit_cost: float = Form(120.0),
     strategy: str = Form("velocity"),
+    min_monthly_sales: float = Form(3.0),
     current_user: dict = Depends(get_current_user),
 ):
     """İlaç zammı öncesi bütçeyi en hızlı dönen ürünlere dağıtarak akıllı stok planı oluşturur."""
@@ -169,6 +170,7 @@ async def simulate_hike(
             max_stock_days=max_stock_days,
             default_unit_cost=default_unit_cost,
             strategy=clean_strategy,
+            min_monthly_sales=max(0.0, float(min_monthly_sales)),
         )
         try:
             saved_payload = {
@@ -179,6 +181,7 @@ async def simulate_hike(
                     "max_stock_days": max_stock_days,
                     "default_unit_cost": default_unit_cost,
                     "strategy": clean_strategy,
+                    "min_monthly_sales": max(0.0, float(min_monthly_sales)),
                 },
                 "result": sim_result.model_dump(),
             }

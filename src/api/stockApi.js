@@ -62,7 +62,8 @@ export async function simulatePriceHike(
   expectedHikePct,
   maxStockDays,
   defaultUnitCost,
-  strategy = "velocity"
+  strategy = "velocity",
+  minMonthlySales = 3
 ) {
   const formData = new FormData();
   formData.append("file", file);
@@ -72,6 +73,7 @@ export async function simulatePriceHike(
   formData.append("max_stock_days", String(maxStockDays));
   formData.append("default_unit_cost", String(defaultUnitCost));
   formData.append("strategy", strategy);
+  formData.append("min_monthly_sales", String(minMonthlySales));
 
   const response = await fetch(`${API_BASE}/stock/simulate-hike`, {
     method: "POST",
