@@ -6,6 +6,12 @@ import {
   simulatePriceHike,
 } from "../api/stockApi";
 
+function _itemExcludeKey(item) {
+  const bc = (item.barcode || "").trim();
+  if (bc && bc !== "-") return bc;
+  return (item.product_name || "").trim();
+}
+
 export default function PriceHikeTab() {
   const inputRef = useRef(null);
   const [periodDays, setPeriodDays] = useState(90);
@@ -15,6 +21,10 @@ export default function PriceHikeTab() {
   const [defaultUnitCost, setDefaultUnitCost] = useState(120);
   const [strategy, setStrategy] = useState("profit");
   const [minMonthlySales, setMinMonthlySales] = useState(3);
+
+  const [lastFile, setLastFile] = useState(null);
+  const [excludedItems, setExcludedItems] = useState([]);
+  const [excludedLabels, setExcludedLabels] = useState({});
 
   const [dragActive, setDragActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -39,6 +49,9 @@ export default function PriceHikeTab() {
           if (data.params.default_unit_cost != null) setDefaultUnitCost(Number(data.params.default_unit_cost));
           if (data.params.strategy) setStrategy(data.params.strategy);
           if (data.params.min_monthly_sales != null) setMinMonthlySales(Number(data.params.min_monthly_sales));
+          if (Array.isArray(data.params.excluded_items)) {
+            setExcludedItems(data.params.excluded_items);
+          }
         }
       })
       .catch(() => {});
@@ -50,7 +63,7 @@ export default function PriceHikeTab() {
   const formatTl = (val) =>
     new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(val || 0);
 
-  const handleFile = async (file) => {
+  const runSimulation = async (file, nextExcluded) => {
     if (!file || isLoading) return;
     setError("");
     setIsLoading(true);
@@ -63,15 +76,55 @@ export default function PriceHikeTab() {
         maxStockDays,
         defaultUnitCost,
         strategy,
-        minMonthlySales
+        minMonthlySales,
+        nextExcluded
       );
       setResult(data);
       setSavedAt(new Date().toISOString());
     } catch (err) {
-      setResult(null);
       setError(err.message || "Simülasyon hesaplanırken hata oluştu.");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleFile = async (file) => {
+    if (!file || isLoading) return;
+    setLastFile(file);
+    setExcludedItems([]);
+    setExcludedLabels({});
+    await runSimulation(file, []);
+  };
+
+  const handleRemoveItem = async (item) => {
+    const key = _itemExcludeKey(item);
+    if (!key) return;
+    const nextExcluded = excludedItems.includes(key) ? excludedItems : [...excludedItems, key];
+    setExcludedItems(nextExcluded);
+    setExcludedLabels((prev) => ({ ...prev, [key]: item.product_name }));
+
+    if (lastFile) {
+      await runSimulation(lastFile, nextExcluded);
+    } else {
+      setError(
+        "Sayfa yenilendiği için ham Excel hafızada değil. Çıkarılan ürünün bütçesini diğer ürünlere dağıtmak için Excel dosyasını bir kez daha seçin."
+      );
+    }
+  };
+
+  const handleRestoreItem = async (key) => {
+    const nextExcluded = excludedItems.filter((k) => k !== key);
+    setExcludedItems(nextExcluded);
+    if (lastFile) {
+      await runSimulation(lastFile, nextExcluded);
+    }
+  };
+
+  const handleRestoreAll = async () => {
+    setExcludedItems([]);
+    setExcludedLabels({});
+    if (lastFile) {
+      await runSimulation(lastFile, []);
     }
   };
 
@@ -82,6 +135,9 @@ export default function PriceHikeTab() {
       await deleteLatestHikeSimulation();
       setResult(null);
       setSavedAt(null);
+      setLastFile(null);
+      setExcludedItems([]);
+      setExcludedLabels({});
     } catch (err) {
       setError(err.message || "Kayıtlı simülasyon temizlenemedi.");
     } finally {
@@ -140,7 +196,7 @@ export default function PriceHikeTab() {
 
       {error && (
         <div className="alert alert-error" role="alert">
-          <strong>Hata:</strong> {error}
+          <strong>Uyarı:</strong> {error}
         </div>
       )}
 
@@ -149,7 +205,7 @@ export default function PriceHikeTab() {
           İlaç Zammı (Kur Güncellemesi) Öncesi Akıllı Stok Simülatörü
         </h2>
         <p className="card-hint" style={{ marginTop: 0, marginBottom: "16px" }}>
-          Satış hızı yüksek ürünlere bütçenizi akıllıca dağıtarak zam öncesi maksimum kâr elde edin; yavaş gidenlere para bağlamayın.
+          Satış hızı yüksek ürünlere bütçenizi akıllıca dağıtarak zam öncesi maksimum kâr elde edin; istemediğiniz ürünü çıkarırsanız bütçe otomatik diğer ürünlere aktarılır.
         </p>
 
         <div className="sales-controls" style={{ marginBottom: "18px" }}>
@@ -313,6 +369,10 @@ export default function PriceHikeTab() {
                 {summary.sale_price_column_detected
                   ? " ve zam sonrası satış fiyatı farkından hesaplandı"
                   : " (satış fiyatı sütunu bulunamadığı için maliyet üzerinden tahmin edildi)"}
+                {summary.stock_column_detected ? " • Mevcut stok düşüldü" : ""}
+                {summary.skipped_stocked_count > 0 ? ` • Stoktaki ${summary.skipped_stocked_count} ürün atlandı` : ""}
+                {summary.skipped_slow_count > 0 ? ` • Yavaş giden ${summary.skipped_slow_count} ürün elendi` : ""}
+                {summary.excluded_count > 0 ? ` • ${summary.excluded_count} ürün çıkarıldı` : ""}
               </span>
             </div>
 
@@ -336,6 +396,64 @@ export default function PriceHikeTab() {
             </div>
           </div>
 
+          {excludedItems.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "8px",
+                alignItems: "center",
+                marginBottom: "14px",
+                padding: "10px 12px",
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                borderRadius: "8px",
+              }}
+            >
+              <span style={{ fontSize: "13px", fontWeight: 600, color: "#475569" }}>
+                Hariç tutulanlar ({excludedItems.length}):
+              </span>
+              {excludedItems.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleRestoreItem(key)}
+                  disabled={isLoading}
+                  title="Listeye geri ekle"
+                  style={{
+                    fontSize: "12px",
+                    padding: "4px 10px",
+                    borderRadius: "999px",
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    cursor: "pointer",
+                  }}
+                >
+                  {excludedLabels[key] || key} ×
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleRestoreAll}
+                disabled={isLoading}
+                style={{
+                  fontSize: "12px",
+                  padding: "4px 10px",
+                  borderRadius: "999px",
+                  border: "none",
+                  background: "#e2e8f0",
+                  color: "#0f172a",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  marginLeft: "auto",
+                }}
+              >
+                Tümünü Geri Al
+              </button>
+            </div>
+          )}
+
           <div className="table-wrap">
             <table>
               <thead>
@@ -343,19 +461,24 @@ export default function PriceHikeTab() {
                   <th>Barkod</th>
                   <th>Ürün Adı</th>
                   <th style={{ textAlign: "center" }}>Günlük Hız</th>
+                  {summary.stock_column_detected && <th style={{ textAlign: "center" }}>Mevcut Stok</th>}
                   <th style={{ textAlign: "center" }}>Eski Alış</th>
                   {summary.sale_price_column_detected && <th style={{ textAlign: "center" }}>Eski / Zamlı Satış</th>}
                   <th style={{ textAlign: "center" }}>Önerilen Adet</th>
                   <th style={{ textAlign: "center" }}>Ayrılan Bütçe</th>
                   <th style={{ textAlign: "center" }}>Tahmini Kazanç</th>
+                  <th style={{ textAlign: "center" }}>İşlem</th>
                 </tr>
               </thead>
               <tbody>
                 {result.items.map((item, idx) => (
-                  <tr key={`${item.barcode}-${idx}`}>
+                  <tr key={`${item.barcode}-${item.product_name}-${idx}`}>
                     <td className="mono">{item.barcode}</td>
                     <td>{item.product_name}</td>
                     <td style={{ textAlign: "center" }}>{item.daily_velocity}</td>
+                    {summary.stock_column_detected && (
+                      <td style={{ textAlign: "center" }}>{item.current_stock ?? "-"}</td>
+                    )}
                     <td style={{ textAlign: "center" }}>{formatTl(item.unit_cost)}</td>
                     {summary.sale_price_column_detected && (
                       <td style={{ textAlign: "center" }}>
@@ -372,6 +495,26 @@ export default function PriceHikeTab() {
                     </td>
                     <td style={{ textAlign: "center", color: "var(--green)", fontWeight: 700 }}>
                       +{formatTl(item.estimated_gain)}
+                    </td>
+                    <td style={{ textAlign: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(item)}
+                        disabled={isLoading}
+                        title="Listeden çıkar ve bütçeyi diğer ürünlere dağıt"
+                        style={{
+                          padding: "4px 10px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid #fecaca",
+                          background: "#fef2f2",
+                          color: "#b91c1c",
+                          cursor: isLoading ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        Çıkar
+                      </button>
                     </td>
                   </tr>
                 ))}

@@ -147,6 +147,7 @@ async def simulate_hike(
     default_unit_cost: float = Form(120.0),
     strategy: str = Form("velocity"),
     min_monthly_sales: float = Form(3.0),
+    excluded_items: str = Form("[]"),
     current_user: dict = Depends(get_current_user),
 ):
     """İlaç zammı öncesi bütçeyi en hızlı dönen ürünlere dağıtarak akıllı stok planı oluşturur."""
@@ -161,6 +162,14 @@ async def simulate_hike(
     content = await file.read()
     try:
         clean_strategy = "profit" if strategy == "profit" else "velocity"
+        try:
+            parsed_excluded = json.loads(excluded_items) if excluded_items else []
+            if not isinstance(parsed_excluded, list):
+                parsed_excluded = []
+        except Exception:
+            parsed_excluded = []
+        clean_excluded = [str(x).strip() for x in parsed_excluded if str(x).strip()]
+
         sim_result = simulate_price_hike_stock(
             file_bytes=content,
             filename=filename,
@@ -171,6 +180,7 @@ async def simulate_hike(
             default_unit_cost=default_unit_cost,
             strategy=clean_strategy,
             min_monthly_sales=max(0.0, float(min_monthly_sales)),
+            excluded_keys=clean_excluded,
         )
         try:
             saved_payload = {
@@ -182,6 +192,7 @@ async def simulate_hike(
                     "default_unit_cost": default_unit_cost,
                     "strategy": clean_strategy,
                     "min_monthly_sales": max(0.0, float(min_monthly_sales)),
+                    "excluded_items": clean_excluded,
                 },
                 "result": sim_result.model_dump(),
             }

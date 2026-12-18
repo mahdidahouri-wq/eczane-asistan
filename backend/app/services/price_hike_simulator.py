@@ -30,28 +30,51 @@ COST_EXACT = {
     "alis fiyat",
     "maliyet",
     "birim maliyet",
-    "birim fiyat",
-    "fiyat",
     "depo fiyati",
     "eczaci alisi",
     "net fiyat",
 }
-COST_PARTIAL = ("alis fiyat", "maliyet", "birim fiyat", "depo fiyat", "fiyat")
-RETAIL_PRICE_EXACT = {"fiyati", "satis fiyati", "satis fiyat", "etiket fiyati", "psf"}
+COST_PARTIAL = ("alis fiyat", "maliyet", "depo fiyat", "eczaci alis")
+RETAIL_UNIT_EXACT = {"fiyati", "fiyat", "satis fiyati", "satis fiyat", "etiket fiyati", "psf", "birim fiyat"}
 TOTAL_SALE_EXACT = {"tutari", "tutar", "satis tutari", "satis tutar", "toplam tutar", "ciro"}
+STOCK_EXACT = {
+    "stok",
+    "stok mik",
+    "stok miktar",
+    "stok miktari",
+    "mevcut stok",
+    "kalan stok",
+    "eldeki stok",
+    "miktar",
+}
+STOCK_PARTIAL = ("stok mik", "mevcut stok", "kalan stok", "eldeki stok")
+
+# Zam öncesi stok planına kesinlikle girmemesi gereken iç/düzeltme kalemleri
+EXCLUDED_PRODUCT_KEYWORDS = (
+    "fiyat farki",
+    "fiyat fark",
+    "strip farki",
+    "strip fark",
+    "majistral",
+    "toplam",
+    "genel toplam",
+    "ara toplam",
+)
 
 
 def _detect_hike_columns(
     row_values: List[object],
-) -> Tuple[Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], str, int]:
-    """Satış, varsa birim maliyet/toplam maliyet ve perakende fiyat sütunlarını tespit eder."""
+) -> Tuple[Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], str, bool, int]:
+    """Satış, maliyet, perakende fiyat ve mevcut stok sütunlarını tespit eder."""
     barcode_idx: Optional[int] = None
     name_idx: Optional[int] = None
     qty_idx: Optional[int] = None
     cost_idx: Optional[int] = None
     retail_price_idx: Optional[int] = None
+    stock_idx: Optional[int] = None
     cost_norm_name = ""
-    b_score = n_score = q_score = c_score = 0
+    retail_is_row_total = False
+    b_score = n_score = q_score = c_score = r_score = s_score = 0
 
     for idx, raw in enumerate(row_values):
         norm = _normalize_header(raw)
@@ -76,21 +99,42 @@ def _detect_hike_columns(
             elif any(p in norm for p in SALES_QTY_PARTIAL) and 6 > q_score:
                 qty_idx, q_score = idx, 6
 
-        if norm in RETAIL_PRICE_EXACT:
-            retail_price_idx = idx
-            cost_norm_name = cost_norm_name  # keep unchanged
-        elif retail_price_idx is None and norm in TOTAL_SALE_EXACT:
-            retail_price_idx = idx
+        # Mevcut stok sütunu (Sat.Adet ile karışmaması için 'satis'/'satilan' hariç)
+        if "satis" not in norm and "satilan" not in norm and "sat." not in norm:
+            if norm in STOCK_EXACT and 12 > s_score:
+                stock_idx, s_score = idx, 12
+            elif any(p in norm for p in STOCK_PARTIAL) and 8 > s_score:
+                stock_idx, s_score = idx, 8
+            elif "stok" in norm and "durum" not in norm and "deger" not in norm and 6 > s_score:
+                stock_idx, s_score = idx, 6
 
-        if "toplam" not in norm and "kdv" not in norm:
+        # Satış fiyatı sütunu: Birim Fiyatı (Fiyatı / PSF) öncelikli, yoksa Tutarı (satır toplamı)
+        if norm in RETAIL_UNIT_EXACT and 12 > r_score:
+            retail_price_idx, r_score, retail_is_row_total = idx, 12, False
+        elif norm in TOTAL_SALE_EXACT and 8 > r_score:
+            retail_price_idx, r_score, retail_is_row_total = idx, 8, True
+
+        # Maliyet sütunu ('fiyat' gibi perakende fiyatla çakışan başlıkları alma)
+        if "toplam" not in norm and "kdv" not in norm and "satis" not in norm:
             if norm in COST_EXACT:
-                priority = 12 if "alis" in norm or "maliyet" in norm else 9
+                priority = 12 if "maliyet" in norm or "alis" in norm else 10
                 if priority > c_score:
                     cost_idx, c_score, cost_norm_name = idx, priority, norm
             elif any(p in norm for p in COST_PARTIAL) and 6 > c_score:
                 cost_idx, c_score, cost_norm_name = idx, 6, norm
 
-    return barcode_idx, name_idx, qty_idx, cost_idx, retail_price_idx, cost_norm_name, b_score + n_score + q_score + c_score
+    total_score = b_score + n_score + q_score + c_score + r_score + s_score
+    return (
+        barcode_idx,
+        name_idx,
+        qty_idx,
+        cost_idx,
+        retail_price_idx,
+        stock_idx,
+        cost_norm_name,
+        retail_is_row_total,
+        total_score,
+    )
 
 
 def simulate_price_hike_stock(
@@ -101,10 +145,11 @@ def simulate_price_hike_stock(
     expected_hike_pct: float = 25.0,
     max_stock_days: int = 45,
     default_unit_cost: float = 120.0,
-    strategy: str = "velocity",
+    strategy: str = "profit",
     min_monthly_sales: float = 3.0,
+    excluded_keys: Optional[List[str]] = None,
 ) -> HikeSimulationResponse:
-    """Zam öncesi bütçeyi en hızlı dönen ürünlere dağıtarak maksimum kâr simülasyonu üretir."""
+    """Zam öncesi bütçeyi mevcut stoku düşerek hızlı dönen ve kârlı ürünlere dağıtır."""
     if not file_bytes:
         raise ExcelProcessingError("Yüklenen dosya boş görünüyor.")
 
@@ -125,30 +170,30 @@ def simulate_price_hike_stock(
         raise ExcelProcessingError("Excel dosyasında veri bulunamadı.")
 
     best_row_idx = -1
-    best_cols: Tuple[Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], str, int] = (
-        None,
-        None,
-        None,
-        None,
-        None,
-        "",
-        0,
-    )
+    best_cols: Tuple[
+        Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], Optional[int], str, bool, int
+    ] = (None, None, None, None, None, None, "", False, 0)
+
     for row_idx in range(min(20, len(raw_df))):
         cols = _detect_hike_columns(raw_df.iloc[row_idx].tolist())
         b_idx, n_idx, q_idx = cols[0], cols[1], cols[2]
-        score = cols[6]
-        if (b_idx is not None or n_idx is not None) and q_idx is not None and score > best_cols[6]:
+        score = cols[8]
+        if (b_idx is not None or n_idx is not None) and q_idx is not None and score > best_cols[8]:
             best_row_idx = row_idx
             best_cols = cols
 
-    barcode_idx, name_idx, qty_idx, cost_idx, retail_price_idx, cost_norm_name, _ = best_cols
-    retail_norm_name = (
-        _normalize_header(raw_df.iloc[best_row_idx].iloc[retail_price_idx])
-        if retail_price_idx is not None
-        else ""
-    )
-    retail_is_row_total = retail_norm_name in TOTAL_SALE_EXACT
+    (
+        barcode_idx,
+        name_idx,
+        qty_idx,
+        cost_idx,
+        retail_price_idx,
+        stock_idx,
+        cost_norm_name,
+        retail_is_row_total,
+        _,
+    ) = best_cols
+
     if best_row_idx == -1 or qty_idx is None:
         raise ExcelProcessingError(
             "Dosyada 'Satış Miktarı' sütunu tespit edilemedi. Lütfen geçerli bir satış raporu yükleyin."
@@ -157,6 +202,7 @@ def simulate_price_hike_stock(
     aggregated: Dict[str, Dict[str, object]] = {}
     cost_found_any = False
     retail_found_any = False
+    stock_found_any = False
 
     for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
@@ -164,19 +210,22 @@ def simulate_price_hike_stock(
         qty = _parse_stock_value(row.iloc[qty_idx])
         cost_val = _parse_stock_value(row.iloc[cost_idx]) if cost_idx is not None else None
         retail_val = _parse_stock_value(row.iloc[retail_price_idx]) if retail_price_idx is not None else None
+        stock_val = _parse_stock_value(row.iloc[stock_idx]) if stock_idx is not None else None
 
         norm_name = _normalize_header(product_name)
-        if norm_name in {"toplam", "genel toplam", "ara toplam"} and not barcode:
+        if not barcode and not product_name:
+            continue
+        if any(kw in norm_name for kw in EXCLUDED_PRODUCT_KEYWORDS) and (not barcode or norm_name in {"toplam", "genel toplam", "ara toplam"}):
             continue
         if qty is None or qty <= 0:
-            continue
-        if not barcode and not product_name:
             continue
 
         if cost_val is not None and cost_val > 0:
             cost_found_any = True
         if retail_val is not None and retail_val > 0:
             retail_found_any = True
+        if stock_val is not None:
+            stock_found_any = True
 
         key = f"b:{barcode.lower()}" if barcode else f"n:{norm_name}"
         if key not in aggregated:
@@ -188,14 +237,25 @@ def simulate_price_hike_stock(
                 "cost_qty": 0.0,
                 "retail_sum": 0.0,
                 "retail_qty": 0.0,
+                "current_stock": None,
             }
         aggregated[key]["total_sold"] = float(aggregated[key]["total_sold"]) + qty
 
+        if stock_val is not None:
+            # Aynı ürün birden fazla satırda geçerse son/güncel stok bilgisini tut
+            aggregated[key]["current_stock"] = float(stock_val)
+
         if cost_val is not None and cost_val > 0:
-            # Bilge Eczanem SATIŞ.xls'de 'Maliyet' sütunu satırdaki Sat.Adet kadar ürünün toplam maliyetidir
+            # Bilge Eczanem SATIŞ.xls'de 'Maliyet' sütunu satırdaki Sat.Adet kadar toplam maliyettir
             is_row_total_cost = (
                 cost_norm_name == "maliyet"
-                or (retail_val is not None and retail_val > 0 and qty > 1 and cost_val > retail_val * 1.05)
+                or (
+                    retail_val is not None
+                    and retail_val > 0
+                    and qty > 1
+                    and not retail_is_row_total
+                    and cost_val > retail_val * 1.05
+                )
             )
             row_total_cost = cost_val if is_row_total_cost else (cost_val * qty)
             aggregated[key]["cost_sum"] = float(aggregated[key]["cost_sum"]) + row_total_cost
@@ -209,15 +269,22 @@ def simulate_price_hike_stock(
     if not aggregated:
         raise ExcelProcessingError("Dosyada satışı pozitif olan ürün bulunamadı.")
 
-    # Yavaş dönen (aylık satış eşiğinin altındaki) ürünleri ele
-    filtered_values = [
-        x for x in aggregated.values()
-        if ((float(x["total_sold"]) / period_days) * 30.0) >= float(min_monthly_sales)
-    ]
-    if not filtered_values:
-        filtered_values = list(aggregated.values())
+    # Yavaş dönen (aylık satış eşiğinin altındaki) ürünleri KESİN OLARAK ele — sessiz geri dönüş yok!
+    filtered_values = []
+    skipped_slow_count = 0
+    for item in aggregated.values():
+        monthly_sales = (float(item["total_sold"]) / period_days) * 30.0
+        if monthly_sales >= float(min_monthly_sales):
+            filtered_values.append(item)
+        else:
+            skipped_slow_count += 1
 
-    # Stratejiye göre sırala (her iki modda da max_stock_days tavanı korunur)
+    if not filtered_values:
+        raise ExcelProcessingError(
+            f"Seçilen 'en az {min_monthly_sales:g} kutu/ay' filtresine uyan ürün bulunamadı. "
+            "Lütfen 'Satış Raporu Dönemi' veya 'Min. Aylık Satış Filtresi' değerini kontrol edin."
+        )
+
     def _candidate_daily_profit(x: Dict[str, object]) -> float:
         sold_val = float(x["total_sold"])
         daily_v = sold_val / period_days
@@ -249,10 +316,25 @@ def simulate_price_hike_stock(
     selected_items: List[HikeSimulationItem] = []
     total_units = 0
     total_gain = 0.0
+    skipped_stocked_count = 0
+    excluded_set = set()
+    for raw_k in (excluded_keys or []):
+        k_clean = str(raw_k).strip().lower()
+        if k_clean and k_clean != "-":
+            excluded_set.add(k_clean)
+            excluded_set.add(_normalize_header(k_clean))
+    excluded_count = 0
 
     for entry in candidates:
         if remaining_budget <= 0:
             break
+
+        bc_low = str(entry["barcode"]).strip().lower()
+        nm_low = str(entry["product_name"]).strip().lower()
+        nm_norm = _normalize_header(entry["product_name"])
+        if (bc_low and bc_low != "-" and bc_low in excluded_set) or (nm_low in excluded_set) or (nm_norm in excluded_set):
+            excluded_count += 1
+            continue
 
         sold = float(entry["total_sold"])
         cost_qty = float(entry["cost_qty"])
@@ -261,10 +343,20 @@ def simulate_price_hike_stock(
             continue
 
         daily_vel = sold / period_days
-        max_qty_by_cover = max(1, math.ceil(daily_vel * max_stock_days))
-        affordable_qty = int(remaining_budget // unit_cost)
-        rec_qty = min(max_qty_by_cover, affordable_qty)
+        target_qty = max(1, math.ceil(daily_vel * max_stock_days))
 
+        # Mevcut stok pozitifse hedef adetten düş; yeterli stok varsa önerme!
+        current_stock_raw = entry["current_stock"]
+        current_stock: Optional[float] = float(current_stock_raw) if current_stock_raw is not None else None
+        existing_positive_stock = math.ceil(max(0.0, current_stock)) if current_stock is not None else 0
+        needed_qty = target_qty - existing_positive_stock
+
+        if needed_qty <= 0:
+            skipped_stocked_count += 1
+            continue
+
+        affordable_qty = int(remaining_budget // unit_cost)
+        rec_qty = min(needed_qty, affordable_qty)
         if rec_qty <= 0:
             continue
 
@@ -296,6 +388,7 @@ def simulate_price_hike_stock(
                 unit_cost=round(unit_cost, 2),
                 unit_sale_price=round(unit_sale, 2) if unit_sale is not None else None,
                 post_hike_sale_price=post_hike_sale,
+                current_stock=round(current_stock, 2) if current_stock is not None else None,
                 recommended_qty=rec_qty,
                 allocated_budget=allocated,
                 estimated_gain=gain,
@@ -316,6 +409,10 @@ def simulate_price_hike_stock(
         total_recommended_units=total_units,
         cost_column_detected=cost_found_any,
         sale_price_column_detected=retail_found_any,
+        stock_column_detected=stock_found_any,
+        skipped_slow_count=skipped_slow_count,
+        skipped_stocked_count=skipped_stocked_count,
+        excluded_count=excluded_count,
     )
 
     return HikeSimulationResponse(summary=summary, items=selected_items)
