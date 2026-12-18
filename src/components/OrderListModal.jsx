@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 
-export default function OrderListModal({ items, isOpen, onToggle, onExport, isExporting, sisterMatches = {} }) {
+export default function OrderListModal({ items, isOpen, onToggle, onExport, isExporting, sisterMatches = {}, onIgnore }) {
   const [search, setSearch] = useState("");
 
   const hasSalesData = useMemo(
@@ -104,6 +104,7 @@ export default function OrderListModal({ items, isOpen, onToggle, onExport, isEx
                 {Object.keys(sisterMatches).length > 0 && <th>Kardeş Eczane Stoğu</th>}
                     {hasSalesData && <th style={{ textAlign: "center" }}>Dönem Satışı</th>}
                     {hasSalesData && <th style={{ textAlign: "center" }}>Önerilen Sipariş</th>}
+                    {onIgnore && <th style={{ textAlign: "center" }}>Gizle</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -147,6 +148,19 @@ export default function OrderListModal({ items, isOpen, onToggle, onExport, isEx
                           >
                             {item.recommended_order ?? 0}
                           </span>
+                        </td>
+                      )}
+                      {onIgnore && (
+                        <td style={{ textAlign: "center" }}>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            style={{ padding: "3px 8px", fontSize: "0.75rem" }}
+                            title="Bir daha önerme (gizleme listesine ekle)"
+                            onClick={() => onIgnore(item)}
+                          >
+                            Gizle
+                          </button>
                         </td>
                       )}
                     </tr>

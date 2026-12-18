@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 
-export default function LowStockList({ items, threshold, isOpen, onToggle, onExport, isExporting, sisterMatches = {} }) {
+export default function LowStockList({ items, threshold, isOpen, onToggle, onExport, isExporting, sisterMatches = {}, onIgnore }) {
   const [search, setSearch] = useState("");
 
   const filteredItems = useMemo(() => {
@@ -101,6 +101,7 @@ export default function LowStockList({ items, threshold, isOpen, onToggle, onExp
                     <th>Ürün Adı</th>
                     <th style={{ textAlign: "center" }}>Mevcut Stok</th>
                     {Object.keys(sisterMatches).length > 0 && <th>Kardeş Eczane Stoğu</th>}
+                    {onIgnore && <th style={{ textAlign: "center" }}>Gizle</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -128,6 +129,19 @@ export default function LowStockList({ items, threshold, isOpen, onToggle, onExp
                               </div>
                             );
                           })()}
+                        </td>
+                      )}
+                      {onIgnore && (
+                        <td style={{ textAlign: "center" }}>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            style={{ padding: "3px 8px", fontSize: "0.75rem" }}
+                            title="Bir daha önerme (gizleme listesine ekle)"
+                            onClick={() => onIgnore(item)}
+                          >
+                            Gizle
+                          </button>
                         </td>
                       )}
                     </tr>

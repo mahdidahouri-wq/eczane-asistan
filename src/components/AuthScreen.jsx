@@ -7,7 +7,6 @@ export default function AuthScreen({ onAuthenticated }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [glnNumber, setGlnNumber] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -24,7 +23,6 @@ export default function AuthScreen({ onAuthenticated }) {
               full_name: fullName,
               email,
               password,
-              gln_number: glnNumber,
             });
       onAuthenticated(user);
     } catch (err) {
@@ -99,17 +97,6 @@ export default function AuthScreen({ onAuthenticated }) {
                   placeholder="Örn: Ecz. Ahmet Yılmaz"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="auth-gln">GLN Numarası (İsteğe Bağlı)</label>
-                <input
-                  id="auth-gln"
-                  type="text"
-                  placeholder="Örn: 8680001..."
-                  value={glnNumber}
-                  onChange={(e) => setGlnNumber(e.target.value)}
                 />
               </div>
             </>

@@ -173,3 +173,72 @@ export async function downloadDutyPrepExcel(items) {
 export async function downloadRunoutExcel(items) {
   return _downloadExcel("/stock/export-runout", { items }, "eczane_bitmeden_yakala.xlsx");
 }
+
+export async function fetchIgnoredProducts() {
+  const response = await fetch(`${API_BASE}/stock/ignored`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Gizlenen ürünler yüklenemedi.");
+  }
+  return response.json();
+}
+
+export async function ignoreProduct(barcode, productName) {
+  const response = await fetch(`${API_BASE}/stock/ignored`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ barcode: barcode || "-", product_name: productName }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Ürün gizlenemedi.");
+  }
+  return response.json();
+}
+
+export async function unignoreProduct(itemKey) {
+  const params = new URLSearchParams({ item_key: itemKey });
+  const response = await fetch(`${API_BASE}/stock/ignored?${params.toString()}`, {
+    method: "DELETE",
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Ürün geri alınamadı.");
+  }
+  return response.json();
+}
+
+export async function fetchThresholdSuggestions(defaultThreshold = 3) {
+  const params = new URLSearchParams({ default_threshold: String(defaultThreshold) });
+  const response = await fetch(`${API_BASE}/stock/threshold-suggestions?${params.toString()}`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Akıllı eşik önerileri yüklenemedi.");
+  }
+  return response.json();
+}
+
+export async function applyThresholdSuggestion(itemKey, threshold) {
+  const response = await fetch(`${API_BASE}/stock/threshold-suggestions/apply`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ item_key: itemKey, threshold }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Minimum eşik kaydedilemedi.");
+  }
+  return response.json();
+}
+
+export async function dismissThresholdSuggestion(itemKey) {
+  const response = await fetch(`${API_BASE}/stock/threshold-suggestions/dismiss`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ item_key: itemKey }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Öneri yoksayılamadı.");
+  }
+  return response.json();
+}

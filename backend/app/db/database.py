@@ -114,6 +114,38 @@ def init_db() -> None:
             snap_cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacy_stock_snapshot)").fetchall()]
             if "monthly_avg_sales" not in snap_cols:
                 conn.execute("ALTER TABLE pharmacy_stock_snapshot ADD COLUMN monthly_avg_sales REAL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_ignored_products (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_stock_history (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                zero_hit_count INTEGER NOT NULL DEFAULT 0,
+                low_hit_count INTEGER NOT NULL DEFAULT 0,
+                total_seen_count INTEGER NOT NULL DEFAULT 0,
+                last_stock REAL NOT NULL DEFAULT 0,
+                last_seen_at TEXT NOT NULL,
+                custom_min_threshold INTEGER,
+                dismissed_at TEXT,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
         conn.commit()
 
 
@@ -824,3 +856,250 @@ def ensure_configured_admin(hash_password_fn) -> None:
                 (user_id, pharmacy_id, settings.ADMIN_FULL_NAME, admin_email, pw_hash, now),
             )
         conn.commit()
+
+
+def make_product_item_key(barcode: str, product_name: str) -> str:
+    b = (barcode or "-").strip().lower()
+    if b and b != "-":
+        return f"bc:{b}"
+    n = " ".join((product_name or "").strip().lower().split())
+    return f"nm:{n}"
+
+
+def list_ignored_products(pharmacy_id: str) -> List[dict]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, created_at
+            FROM pharmacy_ignored_products
+            WHERE pharmacy_id = ?
+            ORDER BY product_name ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    return [
+        {
+            "item_key": r["item_key"],
+            "barcode": r["barcode"],
+            "product_name": r["product_name"],
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def get_ignored_item_keys(pharmacy_id: str) -> set:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT item_key FROM pharmacy_ignored_products WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchall()
+    return {r["item_key"] for r in rows}
+
+
+def add_ignored_product(pharmacy_id: str, barcode: str, product_name: str) -> dict:
+    clean_bc = (barcode or "-").strip() or "-"
+    clean_name = (product_name or "").strip()
+    if not clean_name:
+        raise ValueError("Ürün adı boş olamaz.")
+    item_key = make_product_item_key(clean_bc, clean_name)
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM pharmacy_ignored_products WHERE pharmacy_id = ? AND item_key = ?",
+            (pharmacy_id, item_key),
+        )
+        conn.execute(
+            """
+            INSERT INTO pharmacy_ignored_products (pharmacy_id, item_key, barcode, product_name, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (pharmacy_id, item_key, clean_bc, clean_name, now),
+        )
+        conn.commit()
+    return {
+        "item_key": item_key,
+        "barcode": clean_bc,
+        "product_name": clean_name,
+        "created_at": now,
+    }
+
+
+def remove_ignored_product(pharmacy_id: str, item_key: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_ignored_products WHERE pharmacy_id = ? AND item_key = ?",
+            (pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def record_daily_stock_history(pharmacy_id: str, zero_items: list, low_items: list) -> None:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        for item in zero_items:
+            bc = (getattr(item, "barcode", None) or item.get("barcode") if isinstance(item, dict) else getattr(item, "barcode", "-")) or "-"
+            name = (item.get("product_name") if isinstance(item, dict) else getattr(item, "product_name", "")) or ""
+            if not name:
+                continue
+            key = make_product_item_key(bc, name)
+            existing = conn.execute(
+                """
+                SELECT zero_hit_count, low_hit_count, total_seen_count
+                FROM pharmacy_stock_history
+                WHERE pharmacy_id = ? AND item_key = ?
+                """,
+                (pharmacy_id, key),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE pharmacy_stock_history
+                    SET zero_hit_count = ?, total_seen_count = ?, last_stock = 0, last_seen_at = ?, barcode = ?, product_name = ?
+                    WHERE pharmacy_id = ? AND item_key = ?
+                    """,
+                    (
+                        int(existing["zero_hit_count"]) + 1,
+                        int(existing["total_seen_count"]) + 1,
+                        now,
+                        bc,
+                        name,
+                        pharmacy_id,
+                        key,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO pharmacy_stock_history
+                        (pharmacy_id, item_key, barcode, product_name, zero_hit_count, low_hit_count, total_seen_count, last_stock, last_seen_at)
+                    VALUES (?, ?, ?, ?, 1, 0, 1, 0, ?)
+                    """,
+                    (pharmacy_id, key, bc, name, now),
+                )
+
+        for item in low_items:
+            bc = (item.get("barcode") if isinstance(item, dict) else getattr(item, "barcode", "-")) or "-"
+            name = (item.get("product_name") if isinstance(item, dict) else getattr(item, "product_name", "")) or ""
+            st = float((item.get("stock") if isinstance(item, dict) else getattr(item, "stock", 0)) or 0)
+            if not name:
+                continue
+            key = make_product_item_key(bc, name)
+            existing = conn.execute(
+                """
+                SELECT zero_hit_count, low_hit_count, total_seen_count
+                FROM pharmacy_stock_history
+                WHERE pharmacy_id = ? AND item_key = ?
+                """,
+                (pharmacy_id, key),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE pharmacy_stock_history
+                    SET low_hit_count = ?, total_seen_count = ?, last_stock = ?, last_seen_at = ?, barcode = ?, product_name = ?
+                    WHERE pharmacy_id = ? AND item_key = ?
+                    """,
+                    (
+                        int(existing["low_hit_count"]) + 1,
+                        int(existing["total_seen_count"]) + 1,
+                        st,
+                        now,
+                        bc,
+                        name,
+                        pharmacy_id,
+                        key,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO pharmacy_stock_history
+                        (pharmacy_id, item_key, barcode, product_name, zero_hit_count, low_hit_count, total_seen_count, last_stock, last_seen_at)
+                    VALUES (?, ?, ?, ?, 0, 1, 1, ?, ?)
+                    """,
+                    (pharmacy_id, key, bc, name, st, now),
+                )
+        conn.commit()
+
+
+def list_threshold_suggestions(pharmacy_id: str, default_threshold: int = 3) -> List[dict]:
+    ignored_keys = get_ignored_item_keys(pharmacy_id)
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, zero_hit_count, low_hit_count,
+                   total_seen_count, last_stock, last_seen_at, custom_min_threshold
+            FROM pharmacy_stock_history
+            WHERE pharmacy_id = ? AND dismissed_at IS NULL
+            ORDER BY zero_hit_count DESC, low_hit_count DESC, product_name ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    suggestions = []
+    for r in rows:
+        if r["item_key"] in ignored_keys:
+            continue
+        z = int(r["zero_hit_count"] or 0)
+        lo = int(r["low_hit_count"] or 0)
+        total = int(r["total_seen_count"] or 0)
+        if z < 2 and (z + lo) < 3:
+            continue
+        current_min = int(r["custom_min_threshold"]) if r["custom_min_threshold"] is not None else int(default_threshold)
+        suggested = min(25, max(current_min + 2, current_min + z * 2 + lo))
+        if suggested <= current_min:
+            continue
+
+        parts = []
+        if z > 0:
+            parts.append(f"{z} kez sıfır")
+        if lo > 0:
+            parts.append(f"{lo} kez azalan")
+        reason = f"Son {total} kontrolde " + ", ".join(parts)
+
+        suggestions.append(
+            {
+                "item_key": r["item_key"],
+                "barcode": r["barcode"],
+                "product_name": r["product_name"],
+                "zero_hit_count": z,
+                "low_hit_count": lo,
+                "total_seen_count": total,
+                "current_threshold": current_min,
+                "suggested_threshold": suggested,
+                "reason": reason,
+                "last_seen_at": r["last_seen_at"],
+            }
+        )
+    return suggestions
+
+
+def set_custom_min_threshold(pharmacy_id: str, item_key: str, threshold: int) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE pharmacy_stock_history
+            SET custom_min_threshold = ?, dismissed_at = NULL
+            WHERE pharmacy_id = ? AND item_key = ?
+            """,
+            (int(threshold), pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def dismiss_threshold_suggestion(pharmacy_id: str, item_key: str) -> bool:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE pharmacy_stock_history
+            SET dismissed_at = ?
+            WHERE pharmacy_id = ? AND item_key = ?
+            """,
+            (now, pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0

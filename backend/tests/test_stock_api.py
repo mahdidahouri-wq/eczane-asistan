@@ -793,5 +793,81 @@ class TestStockAPI(unittest.TestCase):
         self.assertIn("kardes_eczane_ortak_alim_60gun", res.headers.get("content-disposition", ""))
         self.assertTrue(len(res.content) > 1000)
 
+
+    def test_ignored_products_and_smart_threshold_suggestions(self):
+        import io
+        import pandas as pd
+
+        reg = self.client.post(
+            "/api/auth/register",
+            json={
+                "email": "smart_daily@eczane.com",
+                "password": "Password123!",
+                "full_name": "Ecz. Akilli",
+                "pharmacy_name": "Akilli Eczanesi",
+            },
+        )
+        if reg.status_code == 200:
+            tok = reg.json()["access_token"]
+        else:
+            login = self.client.post(
+                "/api/auth/login",
+                json={"email": "smart_daily@eczane.com", "password": "Password123!"},
+            )
+            self.assertEqual(login.status_code, 200)
+            tok = login.json()["access_token"]
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        def _make_excel():
+            df = pd.DataFrame([
+                {"Barkod": "8690000000011", "Ürün Adı": "TEKRAR BITEN ILAC", "Stok": 0},
+                {"Barkod": "8690000000022", "Ürün Adı": "GIZLENECEK ILAC", "Stok": 0},
+            ])
+            buf = io.BytesIO()
+            df.to_excel(buf, index=False)
+            return buf.getvalue()
+
+        # 1) Hide one product
+        r_hide = self.client.post(
+            "/api/stock/ignored",
+            json={"barcode": "8690000000022", "product_name": "GIZLENECEK ILAC"},
+            headers=headers,
+        )
+        self.assertEqual(r_hide.status_code, 200)
+        hidden_key = r_hide.json()["item"]["item_key"]
+
+        # 2) Upload Excel twice so TEKRAR BITEN ILAC hits zero 2 times
+        for _ in range(2):
+            r_up = self.client.post(
+                "/api/stock/analyze",
+                files={"file": ("gunluk.xlsx", _make_excel(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                data={"low_stock_threshold": "3"},
+                headers=headers,
+            )
+            self.assertEqual(r_up.status_code, 200)
+            names = [i["product_name"] for i in r_up.json()["order_list"]]
+            self.assertIn("TEKRAR BITEN ILAC", names)
+            self.assertNotIn("GIZLENECEK ILAC", names)
+
+        # 3) Check smart threshold suggestion appears for TEKRAR BITEN ILAC
+        r_sug = self.client.get("/api/stock/threshold-suggestions?default_threshold=3", headers=headers)
+        self.assertEqual(r_sug.status_code, 200)
+        sug_items = r_sug.json()["items"]
+        match = [s for s in sug_items if s["product_name"] == "TEKRAR BITEN ILAC"]
+        self.assertEqual(len(match), 1)
+        self.assertGreater(match[0]["suggested_threshold"], 3)
+
+        # 4) Apply threshold & verify it clears from suggestions
+        r_app = self.client.post(
+            "/api/stock/threshold-suggestions/apply",
+            json={"item_key": match[0]["item_key"], "threshold": match[0]["suggested_threshold"]},
+            headers=headers,
+        )
+        self.assertEqual(r_app.status_code, 200)
+
+        # 5) Restore hidden product
+        r_del = self.client.delete(f"/api/stock/ignored?item_key={hidden_key}", headers=headers)
+        self.assertEqual(r_del.status_code, 200)
+
 if __name__ == "__main__":
     unittest.main()

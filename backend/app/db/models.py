@@ -36,7 +36,7 @@ class UserAccount:
 
 @dataclass
 class SalesHistoryRecord:
-    """Son 7, 30 ve 90 günlük satış analizi / yapay zekâ tahmini için gelecek tablo taslağı."""
+    """Son 7, 30 ve 90 günlük satış analizi ve talep tahmini için tablo modeli."""
 
     id: str
     pharmacy_id: str

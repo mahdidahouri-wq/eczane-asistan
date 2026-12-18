@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { clearAuthToken, fetchCurrentUser } from "./api/authApi";
-import { analyzeStockExcel, downloadOrderExcel } from "./api/stockApi";
+import {
+  analyzeStockExcel,
+  applyThresholdSuggestion,
+  dismissThresholdSuggestion,
+  downloadOrderExcel,
+  fetchIgnoredProducts,
+  fetchThresholdSuggestions,
+  ignoreProduct,
+  unignoreProduct,
+} from "./api/stockApi";
 import { fetchSisterGroupStatus, matchSisterStock, syncSisterStockExcel } from "./api/sisterApi";
 import Header from "./components/Header";
 import AuthScreen from "./components/AuthScreen";
@@ -15,11 +24,13 @@ import DutyPrepTab from "./components/DutyPrepTab";
 import RunoutTab from "./components/RunoutTab";
 import SisterPharmaciesTab from "./components/SisterPharmaciesTab";
 import AdminPanelTab from "./components/AdminPanelTab";
+import DailySmartPanels from "./components/DailySmartPanels";
+import DashboardTab from "./components/DashboardTab";
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [activeTab, setActiveTab] = useState("daily");
+  const [activeTab, setActiveTab] = useState("dashboard");
   const [analysis, setAnalysis] = useState(null);
   const [openSection, setOpenSection] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -31,6 +42,8 @@ export default function App() {
   const [sisterMatches, setSisterMatches] = useState({});
   const [isSharingSister, setIsSharingSister] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
+  const [ignoredProducts, setIgnoredProducts] = useState([]);
+  const [thresholdSuggestions, setThresholdSuggestions] = useState([]);
   const [error, setError] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
 
@@ -38,7 +51,11 @@ export default function App() {
     fetchCurrentUser()
       .then((u) => {
         setUser(u);
-        if (u) fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {});
+        if (u) {
+          fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {});
+          fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
+          fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+        }
       })
       .finally(() => setAuthChecking(false));
 
@@ -75,6 +92,8 @@ export default function App() {
     setLastStockFile(null);
     setShareMessage("");
     setSisterGroupStatus({ in_group: false, group: null });
+    setIgnoredProducts([]);
+    setThresholdSuggestions([]);
   };
 
   const handleSelectSection = (sectionKey) => {
@@ -104,6 +123,8 @@ export default function App() {
       setLastStockFile(file);
       setShareMessage("");
       setOpenSection(null);
+      fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+      fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
       const checkItems = [...(result.order_list || []), ...(result.low_stock_items || [])];
       if (checkItems.length > 0) {
         matchSisterStock(checkItems)
@@ -137,6 +158,79 @@ export default function App() {
       setError(err.message || "Stok grupla paylaşılamadı.");
     } finally {
       setIsSharingSister(false);
+    }
+  };
+
+
+  const _matchesItem = (a, b) => {
+    const ba = (a.barcode || "-").trim().toLowerCase();
+    const bb = (b.barcode || "-").trim().toLowerCase();
+    if (ba && ba !== "-" && bb && bb !== "-") return ba === bb;
+    return (a.product_name || "").trim().toLocaleLowerCase("tr-TR") === (b.product_name || "").trim().toLocaleLowerCase("tr-TR");
+  };
+
+  const handleIgnoreProduct = async (item) => {
+    setError("");
+    setShareMessage("");
+    try {
+      const res = await ignoreProduct(item.barcode, item.product_name);
+      setShareMessage(res.message);
+      setAnalysis((prev) => {
+        if (!prev) return prev;
+        const nextZero = (prev.order_list || []).filter((x) => !_matchesItem(x, item));
+        const nextLow = (prev.low_stock_items || []).filter((x) => !_matchesItem(x, item));
+        return {
+          ...prev,
+          order_list: nextZero,
+          low_stock_items: nextLow,
+          summary: {
+            ...prev.summary,
+            zero_stock_count: nextZero.length,
+            low_stock_count: nextLow.length,
+          },
+        };
+      });
+      fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
+      fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+    } catch (err) {
+      setError(err.message || "Ürün gizlenemedi.");
+    }
+  };
+
+  const handleRestoreIgnored = async (itemKey) => {
+    setError("");
+    setShareMessage("");
+    try {
+      const res = await unignoreProduct(itemKey);
+      setShareMessage(res.message);
+      fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
+      fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+    } catch (err) {
+      setError(err.message || "Ürün geri alınamadı.");
+    }
+  };
+
+  const handleApplyThreshold = async (itemKey, threshold) => {
+    setError("");
+    setShareMessage("");
+    try {
+      const res = await applyThresholdSuggestion(itemKey, threshold);
+      setShareMessage(res.message);
+      fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+    } catch (err) {
+      setError(err.message || "Eşik kaydedilemedi.");
+    }
+  };
+
+  const handleDismissSuggestion = async (itemKey) => {
+    setError("");
+    setShareMessage("");
+    try {
+      const res = await dismissThresholdSuggestion(itemKey);
+      setShareMessage(res.message);
+      fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+    } catch (err) {
+      setError(err.message || "Öneri yoksayılamadı.");
     }
   };
 
@@ -185,6 +279,13 @@ export default function App() {
         ) : (
           <>
             <nav className="tab-bar" aria-label="Bölümler">
+              <button
+                type="button"
+                className={`tab-btn ${activeTab === "dashboard" ? "active" : ""}`}
+                onClick={() => setActiveTab("dashboard")}
+              >
+                Ana Pano
+              </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "daily" ? "active" : ""}`}
@@ -237,6 +338,17 @@ export default function App() {
                 </button>
               )}
             </nav>
+
+            {activeTab === "dashboard" && (
+              <DashboardTab
+                user={user}
+                analysis={analysis}
+                thresholdSuggestions={thresholdSuggestions}
+                ignoredProducts={ignoredProducts}
+                sisterGroupStatus={sisterGroupStatus}
+                onNavigateTab={setActiveTab}
+              />
+            )}
 
             {activeTab === "daily" && (
               <>
@@ -316,6 +428,7 @@ export default function App() {
                     onExport={handleExport}
                     isExporting={isExporting}
                     sisterMatches={sisterMatches}
+                    onIgnore={handleIgnoreProduct}
                   />
                 )}
 
@@ -328,6 +441,7 @@ export default function App() {
                     onExport={handleExportLowStock}
                     isExporting={isExportingLow}
                     sisterMatches={sisterMatches}
+                    onIgnore={handleIgnoreProduct}
                   />
                 )}
 
@@ -338,6 +452,14 @@ export default function App() {
                     onToggle={() => handleSelectSection("negative")}
                   />
                 )}
+
+                <DailySmartPanels
+                  suggestions={thresholdSuggestions}
+                  ignoredItems={ignoredProducts}
+                  onApplyThreshold={handleApplyThreshold}
+                  onDismissSuggestion={handleDismissSuggestion}
+                  onRestoreIgnored={handleRestoreIgnored}
+                />
               </>
             )}
 

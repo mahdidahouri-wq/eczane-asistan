@@ -1,11 +1,23 @@
 import json
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.core.exceptions import ExcelProcessingError
+from app.db.database import (
+    add_ignored_product,
+    dismiss_threshold_suggestion,
+    get_ignored_item_keys,
+    list_ignored_products,
+    list_threshold_suggestions,
+    make_product_item_key,
+    record_daily_stock_history,
+    remove_ignored_product,
+    set_custom_min_threshold,
+)
 from app.schemas.stock import (
     DutyPrepResponse,
     ExportDutyPrepRequest,
@@ -49,6 +61,7 @@ def _validate_excel_filename(filename: str):
 async def analyze_stock_file(
     file: UploadFile = File(...),
     low_stock_threshold: int = Form(3),
+    current_user: dict = Depends(get_current_user),
 ):
     """Yüklenen Excel (.xlsx / .xls) dosyasını analiz eder; sıfır, azalan ve negatif stokları döndürür."""
     if low_stock_threshold < 1 or low_stock_threshold > 100:
@@ -65,9 +78,33 @@ async def analyze_stock_file(
         )
 
     try:
-        return parse_stock_excel(content, filename, low_stock_threshold=low_stock_threshold)
+        result = parse_stock_excel(content, filename, low_stock_threshold=low_stock_threshold)
     except ExcelProcessingError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    pharmacy_id = current_user["pharmacy_id"]
+    try:
+        ignored_keys = get_ignored_item_keys(pharmacy_id)
+        if ignored_keys:
+            filtered_zero = [
+                item for item in result.order_list
+                if make_product_item_key(item.barcode, item.product_name) not in ignored_keys
+            ]
+            filtered_low = [
+                item for item in result.low_stock_items
+                if make_product_item_key(item.barcode, item.product_name) not in ignored_keys
+            ]
+            hidden_count = (len(result.order_list) - len(filtered_zero)) + (len(result.low_stock_items) - len(filtered_low))
+            result.order_list = filtered_zero
+            result.low_stock_items = filtered_low
+            result.summary.zero_stock_count = len(filtered_zero)
+            result.summary.low_stock_count = len(filtered_low)
+            if hidden_count > 0:
+                result.warnings.append(f"{hidden_count} ürün 'Bir Daha Önerme' listenizde olduğu için gizlendi.")
+        record_daily_stock_history(pharmacy_id, result.order_list, result.low_stock_items)
+    except Exception:
+        pass
+    return result
 
 
 @router.post("/analyze-sales", response_model=StandaloneSalesResponse)
@@ -288,3 +325,65 @@ async def export_runout_excel(payload: ExportRunoutRequest):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class IgnoreProductRequest(BaseModel):
+    barcode: str = "-"
+    product_name: str = Field(..., min_length=1, max_length=250)
+
+
+class ApplyThresholdRequest(BaseModel):
+    item_key: str = Field(..., min_length=2)
+    threshold: int = Field(..., ge=1, le=100)
+
+
+class DismissThresholdRequest(BaseModel):
+    item_key: str = Field(..., min_length=2)
+
+
+@router.get("/ignored")
+def get_ignored_products(current_user: dict = Depends(get_current_user)):
+    items = list_ignored_products(current_user["pharmacy_id"])
+    return {"items": items, "count": len(items)}
+
+
+@router.post("/ignored")
+def hide_product(payload: IgnoreProductRequest, current_user: dict = Depends(get_current_user)):
+    try:
+        saved = add_ignored_product(current_user["pharmacy_id"], payload.barcode, payload.product_name)
+        return {"item": saved, "message": f"'{saved['product_name']}' gizleme listesine eklendi."}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/ignored")
+def restore_product(item_key: str = Query(..., min_length=2), current_user: dict = Depends(get_current_user)):
+    removed = remove_ignored_product(current_user["pharmacy_id"], item_key)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Gizlenen ürün bulunamadı.")
+    return {"message": "Ürün gizleme listesinden çıkarıldı."}
+
+
+@router.get("/threshold-suggestions")
+def get_threshold_suggestions(
+    default_threshold: int = Query(3, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
+):
+    items = list_threshold_suggestions(current_user["pharmacy_id"], default_threshold=default_threshold)
+    return {"items": items, "count": len(items)}
+
+
+@router.post("/threshold-suggestions/apply")
+def apply_threshold_suggestion(payload: ApplyThresholdRequest, current_user: dict = Depends(get_current_user)):
+    updated = set_custom_min_threshold(current_user["pharmacy_id"], payload.item_key, payload.threshold)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Ürün geçmiş kaydı bulunamadı.")
+    return {"message": f"Minimum stok eşiği {payload.threshold} kutu olarak kaydedildi."}
+
+
+@router.post("/threshold-suggestions/dismiss")
+def dismiss_suggestion(payload: DismissThresholdRequest, current_user: dict = Depends(get_current_user)):
+    dismissed = dismiss_threshold_suggestion(current_user["pharmacy_id"], payload.item_key)
+    if not dismissed:
+        raise HTTPException(status_code=404, detail="Ürün geçmiş kaydı bulunamadı.")
+    return {"message": "Eşik önerisi yoksayıldı."}
