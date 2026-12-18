@@ -1,6 +1,6 @@
 import React from "react";
 
-export default function Header({ canInstallPwa, onInstallPwa, user, onLogout }) {
+export default function Header({ canInstallPwa, onInstallPwa, user, onLogout, onOpenAccount }) {
   const trialText =
     user && user.plan === "trial" && user.trial_days_left !== null && user.trial_days_left !== undefined
       ? ` • Deneme: ${user.trial_days_left} gün kaldı`
@@ -30,6 +30,11 @@ export default function Header({ canInstallPwa, onInstallPwa, user, onLogout }) 
           {canInstallPwa && (
             <button type="button" className="pwa-install-btn" onClick={onInstallPwa}>
               Ana Ekrana Ekle
+            </button>
+          )}
+          {user && onOpenAccount && (
+            <button type="button" className="pwa-install-btn" onClick={onOpenAccount}>
+              Hesabım
             </button>
           )}
           {user && (

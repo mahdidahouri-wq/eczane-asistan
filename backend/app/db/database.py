@@ -329,7 +329,7 @@ def get_user_by_id(user_id: str) -> Optional[dict]:
         row = conn.execute(
             """
             SELECT u.id, u.pharmacy_id, u.full_name, u.email, u.role, u.is_active,
-                   p.name AS pharmacy_name, p.plan, p.trial_ends_at
+                   p.name AS pharmacy_name, p.gln_number, p.plan, p.trial_ends_at
             FROM users u
             JOIN pharmacies p ON u.pharmacy_id = p.id
             WHERE u.id = ? AND u.is_active = 1 AND p.is_active = 1
@@ -1153,7 +1153,7 @@ def delete_hike_simulation(pharmacy_id: str) -> bool:
 
 def get_saved_monthly_sales_map(pharmacy_id: str) -> dict:
     """Eczanenin kayıtlı aylık ortalama satış hızlarını döndürür."""
-    with _connect() as conn:
+    with get_connection() as conn:
         rows = conn.execute(
             """
             SELECT item_key, barcode, monthly_avg_sales
@@ -1175,3 +1175,45 @@ def get_saved_monthly_sales_map(pharmacy_id: str) -> dict:
         if bc and bc != "-":
             mapping[f"b:{bc}"] = val
     return mapping
+
+
+def update_user_and_pharmacy_profile(
+    user_id: str,
+    pharmacy_id: str,
+    pharmacy_name: str,
+    full_name: str,
+    gln_number: Optional[str] = None,
+) -> Optional[dict]:
+    clean_pharmacy = pharmacy_name.strip()
+    clean_name = full_name.strip()
+    clean_gln = (gln_number or "").strip() or None
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE pharmacies SET name = ?, gln_number = ? WHERE id = ?",
+            (clean_pharmacy, clean_gln, pharmacy_id),
+        )
+        conn.execute(
+            "UPDATE users SET full_name = ? WHERE id = ?",
+            (clean_name, user_id),
+        )
+        conn.commit()
+    return get_user_by_id(user_id)
+
+
+def get_user_password_hash(user_id: str) -> Optional[str]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE id = ? AND is_active = 1",
+            (user_id,),
+        ).fetchone()
+    return row["password_hash"] if row else None
+
+
+def update_user_password(user_id: str, new_password_hash: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ? AND is_active = 1",
+            (new_password_hash, user_id),
+        )
+        conn.commit()
+    return cur.rowcount > 0

@@ -21,9 +21,9 @@ import NegativeStockAlert from "./components/NegativeStockAlert";
 import SalesAnalysisTab from "./components/SalesAnalysisTab";
 import PriceHikeTab from "./components/PriceHikeTab";
 import DutyPrepTab from "./components/DutyPrepTab";
-import RunoutTab from "./components/RunoutTab";
 import SisterPharmaciesTab from "./components/SisterPharmaciesTab";
 import AdminPanelTab from "./components/AdminPanelTab";
+import AccountSettingsTab from "./components/AccountSettingsTab";
 import DailySmartPanels from "./components/DailySmartPanels";
 import DashboardTab from "./components/DashboardTab";
 
@@ -31,7 +31,6 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [dailySubTab, setDailySubTab] = useState("stock");
   const [minMonthlySales, setMinMonthlySales] = useState(0);
   const [analysis, setAnalysis] = useState(null);
   const [openSection, setOpenSection] = useState(null);
@@ -269,6 +268,7 @@ export default function App() {
         onInstallPwa={handleInstallPwa}
         user={user}
         onLogout={handleLogout}
+        onOpenAccount={() => setActiveTab("account")}
       />
 
       <main className="main-content">
@@ -342,72 +342,13 @@ export default function App() {
                 ignoredProducts={ignoredProducts}
                 sisterGroupStatus={sisterGroupStatus}
                 onNavigateTab={(tab) => {
-                  if (tab === "runout") {
-                    setActiveTab("daily");
-                    setDailySubTab("runout");
-                  } else {
-                    setActiveTab(tab);
-                  }
+                  setActiveTab(tab === "runout" ? "daily" : tab);
                 }}
               />
             )}
 
             {activeTab === "daily" && (
               <>
-                <div
-                  style={{
-                    display: "inline-flex",
-                    gap: "6px",
-                    padding: "4px",
-                    background: "#e2e8f0",
-                    borderRadius: "10px",
-                    marginBottom: "16px",
-                  }}
-                  role="tablist"
-                  aria-label="Günlük Sipariş Alt Sekmeleri"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={dailySubTab === "stock"}
-                    onClick={() => setDailySubTab("stock")}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: "8px",
-                      border: "none",
-                      fontSize: "14px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      background: dailySubTab === "stock" ? "#1e3a5f" : "transparent",
-                      color: dailySubTab === "stock" ? "#ffffff" : "#334155",
-                    }}
-                  >
-                    Günlük Stok &amp; Sipariş
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={dailySubTab === "runout"}
-                    onClick={() => setDailySubTab("runout")}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: "8px",
-                      border: "none",
-                      fontSize: "14px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      background: dailySubTab === "runout" ? "#1e3a5f" : "transparent",
-                      color: dailySubTab === "runout" ? "#ffffff" : "#334155",
-                    }}
-                  >
-                    Bitmeden Yakala (Geri Sayım)
-                  </button>
-                </div>
-
-                {dailySubTab === "runout" ? (
-                  <RunoutTab />
-                ) : (
-                  <>
                 <SummaryCards summary={analysis?.summary} openSection={openSection} onSelectSection={handleSelectSection} />
 
                 {error && (
@@ -530,8 +471,6 @@ export default function App() {
                   onDismissSuggestion={handleDismissSuggestion}
                   onRestoreIgnored={handleRestoreIgnored}
                 />
-                  </>
-                )}
               </>
             )}
             {activeTab === "analysis" && <SalesAnalysisTab />}
@@ -539,6 +478,7 @@ export default function App() {
             {activeTab === "duty" && <DutyPrepTab />}
             {activeTab === "sister" && <SisterPharmaciesTab onGroupChange={setSisterGroupStatus} />}
             {activeTab === "admin" && user.role === "admin" && <AdminPanelTab />}
+            {activeTab === "account" && <AccountSettingsTab user={user} onUserUpdated={setUser} />}
           </>
         )}
       </main>

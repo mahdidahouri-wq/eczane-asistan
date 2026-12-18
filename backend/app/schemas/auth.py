@@ -30,6 +30,7 @@ class UserProfile(BaseModel):
     role: str
     plan: str
     trial_days_left: Optional[int] = None
+    gln_number: Optional[str] = None
 
 
 class AuthResponse(BaseModel):
@@ -38,3 +39,18 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserProfile
+
+
+class UpdateProfileRequest(BaseModel):
+    """Kullanıcı ve eczane profili güncelleme isteği."""
+
+    pharmacy_name: str = Field(..., min_length=2, max_length=120)
+    full_name: str = Field(..., min_length=2, max_length=100)
+    gln_number: Optional[str] = Field(None, max_length=32)
+
+
+class ChangePasswordRequest(BaseModel):
+    """Şifre değiştirme isteği."""
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)

@@ -10,9 +10,19 @@ from app.db.database import (
     calc_trial_days_left,
     create_pharmacy_and_user,
     get_user_by_email,
+    get_user_password_hash,
     is_trial_expired,
+    update_user_and_pharmacy_profile,
+    update_user_password,
 )
-from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserProfile
+from app.schemas.auth import (
+    AuthResponse,
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    UpdateProfileRequest,
+    UserProfile,
+)
 
 router = APIRouter(prefix="/auth", tags=["Üyelik ve Giriş"])
 
@@ -68,6 +78,7 @@ async def login(payload: LoginRequest):
         email=user_row["email"],
         role=user_row["role"],
         plan=user_row["plan"],
+        gln_number=user_row.get("gln_number"),
         trial_days_left=calc_trial_days_left(
             user_row["plan"], user_row.get("trial_ends_at"), user_row["role"]
         ),
@@ -79,3 +90,41 @@ async def login(payload: LoginRequest):
 async def get_me(current_user: dict = Depends(get_current_user)):
     """Aktif oturumdaki kullanıcı ve eczane bilgisini döndürür."""
     return UserProfile(**current_user)
+
+
+@router.put("/profile", response_model=UserProfile)
+async def update_profile(
+    payload: UpdateProfileRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Aktif kullanıcının eczane adı, GLN ve ad soyad bilgilerini günceller."""
+    updated = update_user_and_pharmacy_profile(
+        user_id=current_user["id"],
+        pharmacy_id=current_user["pharmacy_id"],
+        pharmacy_name=payload.pharmacy_name,
+        full_name=payload.full_name,
+        gln_number=payload.gln_number,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+    updated["trial_days_left"] = calc_trial_days_left(
+        updated["plan"], updated.get("trial_ends_at"), updated["role"]
+    )
+    return UserProfile(**updated)
+
+
+@router.post("/change-password")
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Mevcut şifreyi doğrulayarak kullanıcının şifresini günceller."""
+    current_hash = get_user_password_hash(current_user["id"])
+    if not current_hash or not verify_password(payload.current_password, current_hash):
+        raise HTTPException(status_code=400, detail="Mevcut şifreniz hatalı.")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="Yeni şifre mevcut şifreyle aynı olamaz.")
+    new_hash = hash_password(payload.new_password)
+    if not update_user_password(current_user["id"], new_hash):
+        raise HTTPException(status_code=500, detail="Şifre güncellenemedi.")
+    return {"message": "Şifreniz başarıyla güncellendi."}
