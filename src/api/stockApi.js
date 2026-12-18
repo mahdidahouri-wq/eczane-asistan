@@ -20,10 +20,11 @@ async function _handleError(response, fallbackMsg) {
   throw new Error(errorMessage);
 }
 
-export async function analyzeStockExcel(file, lowStockThreshold = 3) {
+export async function analyzeStockExcel(file, lowStockThreshold = 3, minMonthlySales = 0) {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("low_stock_threshold", String(lowStockThreshold));
+  formData.append("min_monthly_sales", String(minMonthlySales));
 
   const response = await fetch(`${API_BASE}/stock/analyze`, {
     method: "POST",

@@ -14,6 +14,7 @@ from app.db.database import (
     save_hike_simulation,
     dismiss_threshold_suggestion,
     get_ignored_item_keys,
+    get_saved_monthly_sales_map,
     list_ignored_products,
     list_threshold_suggestions,
     make_product_item_key,
@@ -64,6 +65,7 @@ def _validate_excel_filename(filename: str):
 async def analyze_stock_file(
     file: UploadFile = File(...),
     low_stock_threshold: int = Form(3),
+    min_monthly_sales: float = Form(0.0),
     current_user: dict = Depends(get_current_user),
 ):
     """Yüklenen Excel (.xlsx / .xls) dosyasını analiz eder; sıfır, azalan ve negatif stokları döndürür."""
@@ -104,6 +106,33 @@ async def analyze_stock_file(
             result.summary.low_stock_count = len(filtered_low)
             if hidden_count > 0:
                 result.warnings.append(f"{hidden_count} ürün 'Bir Daha Önerme' listenizde olduğu için gizlendi.")
+
+        if min_monthly_sales > 0:
+            sales_map = get_saved_monthly_sales_map(pharmacy_id)
+            if sales_map:
+                kept_low = []
+                skipped_slow_low = 0
+                for item in result.low_stock_items:
+                    ik = make_product_item_key(item.barcode, item.product_name)
+                    bc = (item.barcode or "").strip().lower()
+                    m_sales = sales_map.get(ik)
+                    if m_sales is None and bc and bc != "-":
+                        m_sales = sales_map.get(f"b:{bc}")
+                    if m_sales is not None and m_sales < min_monthly_sales:
+                        skipped_slow_low += 1
+                    else:
+                        kept_low.append(item)
+                result.low_stock_items = kept_low
+                result.summary.low_stock_count = len(kept_low)
+                if skipped_slow_low > 0:
+                    result.warnings.append(
+                        f"Aylık satışı {min_monthly_sales:g} kutunun altında olan {skipped_slow_low} yavaş/tek-kutu ürün azalan stok listesinden gizlendi."
+                    )
+            else:
+                result.warnings.append(
+                    "Kayıtlı aylık satış hızı bulunamadı; filtreyi kullanmak için 'Kardeş Eczaneler' veya aylık satış raporu üzerinden satış verisi kaydedin."
+                )
+
         record_daily_stock_history(pharmacy_id, result.order_list, result.low_stock_items)
     except Exception:
         pass

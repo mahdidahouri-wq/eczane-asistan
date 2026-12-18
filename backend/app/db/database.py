@@ -1149,3 +1149,29 @@ def delete_hike_simulation(pharmacy_id: str) -> bool:
         )
         conn.commit()
         return (cur.rowcount or 0) > 0
+
+
+def get_saved_monthly_sales_map(pharmacy_id: str) -> dict:
+    """Eczanenin kayıtlı aylık ortalama satış hızlarını döndürür."""
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, monthly_avg_sales
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ? AND monthly_avg_sales IS NOT NULL
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    mapping = {}
+    for r in rows:
+        try:
+            val = float(r["monthly_avg_sales"])
+        except Exception:
+            continue
+        ik = str(r["item_key"] or "").strip()
+        bc = str(r["barcode"] or "").strip().lower()
+        if ik:
+            mapping[ik] = val
+        if bc and bc != "-":
+            mapping[f"b:{bc}"] = val
+    return mapping

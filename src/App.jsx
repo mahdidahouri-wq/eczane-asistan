@@ -31,6 +31,8 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [dailySubTab, setDailySubTab] = useState("stock");
+  const [minMonthlySales, setMinMonthlySales] = useState(0);
   const [analysis, setAnalysis] = useState(null);
   const [openSection, setOpenSection] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -118,7 +120,7 @@ export default function App() {
     setError("");
     setIsLoading(true);
     try {
-      const result = await analyzeStockExcel(file, lowStockThreshold);
+      const result = await analyzeStockExcel(file, lowStockThreshold, minMonthlySales);
       setAnalysis(result);
       setLastStockFile(file);
       setShareMessage("");
@@ -295,13 +297,6 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`tab-btn ${activeTab === "runout" ? "active" : ""}`}
-                onClick={() => setActiveTab("runout")}
-              >
-                Bitmeden Yakala
-              </button>
-              <button
-                type="button"
                 className={`tab-btn ${activeTab === "analysis" ? "active" : ""}`}
                 onClick={() => setActiveTab("analysis")}
               >
@@ -346,12 +341,73 @@ export default function App() {
                 thresholdSuggestions={thresholdSuggestions}
                 ignoredProducts={ignoredProducts}
                 sisterGroupStatus={sisterGroupStatus}
-                onNavigateTab={setActiveTab}
+                onNavigateTab={(tab) => {
+                  if (tab === "runout") {
+                    setActiveTab("daily");
+                    setDailySubTab("runout");
+                  } else {
+                    setActiveTab(tab);
+                  }
+                }}
               />
             )}
 
             {activeTab === "daily" && (
               <>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    gap: "6px",
+                    padding: "4px",
+                    background: "#e2e8f0",
+                    borderRadius: "10px",
+                    marginBottom: "16px",
+                  }}
+                  role="tablist"
+                  aria-label="Günlük Sipariş Alt Sekmeleri"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={dailySubTab === "stock"}
+                    onClick={() => setDailySubTab("stock")}
+                    style={{
+                      padding: "8px 16px",
+                      borderRadius: "8px",
+                      border: "none",
+                      fontSize: "14px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background: dailySubTab === "stock" ? "#1e3a5f" : "transparent",
+                      color: dailySubTab === "stock" ? "#ffffff" : "#334155",
+                    }}
+                  >
+                    Günlük Stok &amp; Sipariş
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={dailySubTab === "runout"}
+                    onClick={() => setDailySubTab("runout")}
+                    style={{
+                      padding: "8px 16px",
+                      borderRadius: "8px",
+                      border: "none",
+                      fontSize: "14px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background: dailySubTab === "runout" ? "#1e3a5f" : "transparent",
+                      color: dailySubTab === "runout" ? "#ffffff" : "#334155",
+                    }}
+                  >
+                    Bitmeden Yakala (Geri Sayım)
+                  </button>
+                </div>
+
+                {dailySubTab === "runout" ? (
+                  <RunoutTab />
+                ) : (
+                  <>
                 <SummaryCards summary={analysis?.summary} openSection={openSection} onSelectSection={handleSelectSection} />
 
                 {error && (
@@ -379,6 +435,20 @@ export default function App() {
                         <option value={3}>1–3 kutu kalanlar</option>
                         <option value={5}>1–5 kutu kalanlar</option>
                         <option value={10}>1–10 kutu kalanlar</option>
+                      </select>
+                    </div>
+                    <div className="control-group" style={{ maxWidth: "260px" }}>
+                      <label htmlFor="min-monthly-sales-daily">Min. Aylık Satış (Tek Kutu Filtresi)</label>
+                      <select
+                        id="min-monthly-sales-daily"
+                        value={minMonthlySales}
+                        onChange={(e) => setMinMonthlySales(Number(e.target.value))}
+                        disabled={isLoading}
+                      >
+                        <option value={0}>Filtre yok (tümü göster)</option>
+                        <option value={3}>Ayda ≥ 3 kutu satılanlar</option>
+                        <option value={5}>Ayda ≥ 5 kutu satılanlar</option>
+                        <option value={10}>Ayda ≥ 10 kutu satılanlar</option>
                       </select>
                     </div>
                   </div>
@@ -460,10 +530,10 @@ export default function App() {
                   onDismissSuggestion={handleDismissSuggestion}
                   onRestoreIgnored={handleRestoreIgnored}
                 />
+                  </>
+                )}
               </>
             )}
-
-            {activeTab === "runout" && <RunoutTab />}
             {activeTab === "analysis" && <SalesAnalysisTab />}
             {activeTab === "hike" && <PriceHikeTab />}
             {activeTab === "duty" && <DutyPrepTab />}
