@@ -270,3 +270,50 @@ export async function deleteLatestHikeSimulation() {
   }
   return response.json();
 }
+
+
+export async function analyzeSeasonalSales(files, targetSeason = "winter", targetDays = 30, safetyMultiplier = 1.0) {
+  const formData = new FormData();
+  if (files?.winter) formData.append("winter_file", files.winter);
+  if (files?.spring) formData.append("spring_file", files.spring);
+  if (files?.summer) formData.append("summer_file", files.summer);
+  if (files?.autumn) formData.append("autumn_file", files.autumn);
+  formData.append("target_season", targetSeason);
+  formData.append("target_days", String(targetDays));
+  formData.append("safety_multiplier", String(safetyMultiplier));
+
+  const response = await fetch(`${API_BASE}/stock/analyze-seasonal`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+  if (!response.ok) {
+    await _handleError(response, "Mevsimsel analiz yapılırken hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function fetchLatestSeasonalAnalysis() {
+  const response = await fetch(`${API_BASE}/stock/seasonal/latest`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    return { found: false, params: null, result: null, updated_at: null };
+  }
+  return response.json();
+}
+
+export async function deleteLatestSeasonalAnalysis() {
+  const response = await fetch(`${API_BASE}/stock/seasonal/latest`, {
+    method: "DELETE",
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Kayıtlı mevsimsel analiz temizlenemedi.");
+  }
+  return response.json();
+}
+
+export async function downloadSeasonalExcel(items) {
+  return _downloadExcel("/stock/export-seasonal", { items }, "eczane_mevsimsel_analiz.xlsx");
+}

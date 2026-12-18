@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { analyzeStandaloneSales, downloadSalesAnalysisExcel } from "../api/stockApi";
+import SeasonalAnalysisTab from "./SeasonalAnalysisTab";
 
 export default function SalesAnalysisTab() {
   const inputRef = useRef(null);
@@ -11,6 +12,7 @@ export default function SalesAnalysisTab() {
   const [error, setError] = useState("");
   const [report, setReport] = useState(null);
   const [search, setSearch] = useState("");
+  const [mode, setMode] = useState("standard");
 
   const handleFile = async (file) => {
     if (!file || isLoading) return;
@@ -55,6 +57,60 @@ export default function SalesAnalysisTab() {
 
   return (
     <div>
+      <div
+        style={{
+          display: "inline-flex",
+          gap: "6px",
+          padding: "4px",
+          background: "#e2e8f0",
+          borderRadius: "10px",
+          marginBottom: "16px",
+        }}
+        role="tablist"
+        aria-label="Analiz Alt Sekmeleri"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "standard"}
+          onClick={() => setMode("standard")}
+          style={{
+            padding: "8px 16px",
+            borderRadius: "8px",
+            border: "none",
+            fontSize: "14px",
+            fontWeight: 600,
+            cursor: "pointer",
+            background: mode === "standard" ? "#1e3a5f" : "transparent",
+            color: mode === "standard" ? "#ffffff" : "#334155",
+          }}
+        >
+          Standart Dönem Analizi
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "seasonal"}
+          onClick={() => setMode("seasonal")}
+          style={{
+            padding: "8px 16px",
+            borderRadius: "8px",
+            border: "none",
+            fontSize: "14px",
+            fontWeight: 600,
+            cursor: "pointer",
+            background: mode === "seasonal" ? "#1e3a5f" : "transparent",
+            color: mode === "seasonal" ? "#ffffff" : "#334155",
+          }}
+        >
+          Mevsimsel Analiz (4 Mevsim)
+        </button>
+      </div>
+
+      {mode === "seasonal" ? (
+        <SeasonalAnalysisTab />
+      ) : (
+        <>
       <section className="summary-grid" aria-label="Satış Analizi Özeti">
         <div className="summary-card navy">
           <span className="card-label">Toplam Satılan Kutu / Adet</span>
@@ -228,6 +284,8 @@ export default function SalesAnalysisTab() {
             </table>
           </div>
         </section>
+      )}
+        </>
       )}
     </div>
   );

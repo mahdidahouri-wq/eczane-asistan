@@ -224,3 +224,51 @@ class ExportRunoutRequest(BaseModel):
     """Bitmeden Yakala listesini Excel olarak indirme isteği."""
 
     items: List[RunoutItem]
+
+
+class SeasonalItem(BaseModel):
+    """4 mevsim satış analizi ürün satırı."""
+
+    barcode: str
+    product_name: str
+    winter_monthly: Optional[float] = None
+    spring_monthly: Optional[float] = None
+    summer_monthly: Optional[float] = None
+    autumn_monthly: Optional[float] = None
+    annual_monthly_avg: float
+    peak_season: str
+    season_tag: str
+    is_seasonal: bool
+    seasonality_ratio: float
+    target_monthly: float
+    diff_vs_annual_pct: float
+    recommended_qty: int
+
+
+class SeasonalSummary(BaseModel):
+    """4 mevsim satış analizi özeti."""
+
+    seasons_loaded: List[str] = Field(default_factory=list)
+    target_season: str
+    target_days: int
+    safety_multiplier: float
+    total_products: int
+    seasonal_products_count: int
+    winter_count: int
+    spring_count: int
+    summer_count: int
+    autumn_count: int
+    stable_count: int
+
+
+class SeasonalResponse(BaseModel):
+    """4 mevsim satış analizi yanıtı."""
+
+    summary: SeasonalSummary
+    items: List[SeasonalItem] = Field(default_factory=list)
+
+
+class ExportSeasonalRequest(BaseModel):
+    """Mevsimsel analiz sonucunu Excel olarak indirme isteği."""
+
+    items: List[SeasonalItem]

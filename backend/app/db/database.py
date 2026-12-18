@@ -139,6 +139,16 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS pharmacy_seasonal_analysis (
+                pharmacy_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS pharmacy_stock_history (
                 pharmacy_id TEXT NOT NULL,
                 item_key TEXT NOT NULL,
@@ -1214,6 +1224,42 @@ def update_user_password(user_id: str, new_password_hash: str) -> bool:
         cur = conn.execute(
             "UPDATE users SET password_hash = ? WHERE id = ? AND is_active = 1",
             (new_password_hash, user_id),
+        )
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def save_seasonal_analysis(pharmacy_id: str, payload_json: str) -> str:
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pharmacy_seasonal_analysis WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.execute(
+            """
+            INSERT INTO pharmacy_seasonal_analysis (pharmacy_id, payload_json, updated_at)
+            VALUES (?, ?, ?)
+            """,
+            (pharmacy_id, payload_json, now),
+        )
+        conn.commit()
+    return now
+
+
+def get_seasonal_analysis(pharmacy_id: str) -> Optional[dict]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT payload_json, updated_at FROM pharmacy_seasonal_analysis WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {"payload_json": row["payload_json"], "updated_at": row["updated_at"]}
+
+
+def delete_seasonal_analysis(pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_seasonal_analysis WHERE pharmacy_id = ?",
+            (pharmacy_id,),
         )
         conn.commit()
     return cur.rowcount > 0

@@ -14,7 +14,10 @@ from app.db.database import (
     save_hike_simulation,
     dismiss_threshold_suggestion,
     get_ignored_item_keys,
+    delete_seasonal_analysis,
     get_saved_monthly_sales_map,
+    get_seasonal_analysis,
+    save_seasonal_analysis,
     list_ignored_products,
     list_threshold_suggestions,
     make_product_item_key,
@@ -28,6 +31,8 @@ from app.schemas.stock import (
     ExportHikeSimulationRequest,
     ExportOrderRequest,
     ExportRunoutRequest,
+    ExportSeasonalRequest,
+    SeasonalResponse,
     ExportSalesAnalysisRequest,
     HikeSimulationResponse,
     ProductItem,
@@ -47,6 +52,7 @@ from app.services.excel_exporter import (
 )
 from app.services.excel_parser import parse_stock_excel
 from app.services.price_hike_simulator import simulate_price_hike_stock
+from app.services.seasonal_analyzer import analyze_seasonal_sales
 from app.services.runout_analyzer import analyze_runout_countdown
 from app.services.sales_analyzer import analyze_and_merge_sales, analyze_standalone_sales
 
@@ -476,3 +482,129 @@ def get_latest_hike_simulation(current_user: dict = Depends(get_current_user)):
 def clear_latest_hike_simulation(current_user: dict = Depends(get_current_user)):
     delete_hike_simulation(current_user["pharmacy_id"])
     return {"message": "Kayıtlı zam simülasyonu verileri temizlendi."}
+
+
+@router.post("/analyze-seasonal", response_model=SeasonalResponse)
+async def analyze_seasonal(
+    winter_file: Optional[UploadFile] = File(None),
+    spring_file: Optional[UploadFile] = File(None),
+    summer_file: Optional[UploadFile] = File(None),
+    autumn_file: Optional[UploadFile] = File(None),
+    target_season: str = Form("winter"),
+    target_days: int = Form(30),
+    safety_multiplier: float = Form(1.0),
+    current_user: dict = Depends(get_current_user),
+):
+    """4 mevsim (en az 2 mevsim) satış Excel dosyalarını karşılaştırıp veritabanına kaydeder."""
+    season_files = {}
+    for key, upload in (
+        ("winter", winter_file),
+        ("spring", spring_file),
+        ("summer", summer_file),
+        ("autumn", autumn_file),
+    ):
+        if upload is not None and upload.filename:
+            _validate_excel_filename(upload.filename)
+            season_files[key] = (await upload.read(), upload.filename)
+
+    try:
+        res = analyze_seasonal_sales(
+            season_files=season_files,
+            target_season=target_season,
+            target_days=max(7, min(120, int(target_days))),
+            safety_multiplier=max(0.5, min(2.0, float(safety_multiplier))),
+        )
+    except ExcelProcessingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    try:
+        payload = {
+            "params": {
+                "target_season": res.summary.target_season,
+                "target_days": res.summary.target_days,
+                "safety_multiplier": res.summary.safety_multiplier,
+            },
+            "result": res.model_dump(),
+        }
+        save_seasonal_analysis(current_user["pharmacy_id"], json.dumps(payload, ensure_ascii=False))
+    except Exception:
+        pass
+    return res
+
+
+@router.get("/seasonal/latest")
+async def get_latest_seasonal(current_user: dict = Depends(get_current_user)):
+    """Kayıtlı son mevsimsel analizi döndürür."""
+    row = get_seasonal_analysis(current_user["pharmacy_id"])
+    if not row:
+        return {"found": False, "params": None, "result": None, "updated_at": None}
+    try:
+        parsed = json.loads(row["payload_json"])
+    except Exception:
+        return {"found": False, "params": None, "result": None, "updated_at": None}
+    return {
+        "found": True,
+        "params": parsed.get("params"),
+        "result": parsed.get("result"),
+        "updated_at": row["updated_at"],
+    }
+
+
+@router.delete("/seasonal/latest")
+async def remove_latest_seasonal(current_user: dict = Depends(get_current_user)):
+    """Kayıtlı mevsimsel analizi siler."""
+    delete_seasonal_analysis(current_user["pharmacy_id"])
+    return {"message": "Kayıtlı mevsimsel analiz temizlendi."}
+
+
+@router.post("/export-seasonal")
+async def export_seasonal_excel(payload: ExportSeasonalRequest):
+    """Mevsimsel analiz sonucunu .xlsx olarak indirir."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Mevsimsel Analiz"
+    headers = [
+        "Barkod",
+        "Ürün Adı",
+        "Kış / Ay",
+        "İlkbahar / Ay",
+        "Yaz / Ay",
+        "Sonbahar / Ay",
+        "Yıllık Ort. / Ay",
+        "Mevsim Etiketi",
+        "Dalgalanma (x)",
+        "Hedef Öneri (Kutu)",
+    ]
+    ws.append(headers)
+    fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
+    font = Font(color="FFFFFF", bold=True)
+    for col in range(1, len(headers) + 1):
+        c = ws.cell(row=1, column=col)
+        c.fill = fill
+        c.font = font
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    for it in payload.items:
+        ws.append([
+            it.barcode,
+            it.product_name,
+            it.winter_monthly,
+            it.spring_monthly,
+            it.summer_monthly,
+            it.autumn_monthly,
+            it.annual_monthly_avg,
+            it.season_tag,
+            it.seasonality_ratio,
+            it.recommended_qty,
+        ])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="eczane_mevsimsel_analiz.xlsx"'},
+    )
