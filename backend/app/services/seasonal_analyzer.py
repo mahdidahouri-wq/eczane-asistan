@@ -5,6 +5,7 @@ import pandas as pd
 
 from app.core.exceptions import ExcelProcessingError
 from app.schemas.stock import SeasonalItem, SeasonalResponse, SeasonalSummary
+from app.services.barcode_catalog import resolve_barcode
 from app.services.excel_parser import (
     BARCODE_EXACT,
     BARCODE_PARTIAL,
@@ -110,6 +111,7 @@ def _parse_single_season(file_bytes: bytes, filename: str, season_months: float 
     for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
         product_name = _clean_product_name(row.iloc[name_idx]) if name_idx is not None else ""
+        barcode = resolve_barcode(product_name, barcode)
         qty = _parse_stock_value(row.iloc[qty_idx])
 
         norm_name = _normalize_header(product_name)

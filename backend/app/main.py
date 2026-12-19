@@ -5,10 +5,12 @@ from app.api.routes import admin, auth, health, sister, stock
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.database import ensure_configured_admin, init_db
+from app.services.barcode_catalog import seed_product_catalog
 
 
 def create_app() -> FastAPI:
     init_db()
+    seed_product_catalog()
     ensure_configured_admin(hash_password)
 
     app = FastAPI(

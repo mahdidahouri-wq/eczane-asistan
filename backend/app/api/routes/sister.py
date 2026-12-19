@@ -31,6 +31,7 @@ from app.schemas.sister import (
     SyncStockResponse,
 )
 from app.services.excel_exporter import build_export_filename
+from app.services.barcode_catalog import resolve_barcode
 from app.services.excel_parser import (
     _clean_barcode,
     _clean_product_name,
@@ -104,6 +105,7 @@ def _extract_stock_snapshot_from_excel(file_bytes: bytes, filename: str, period_
     for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
         name = _clean_product_name(row.iloc[name_idx])
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
+        barcode = resolve_barcode(name, barcode)
         stock_val = _parse_stock_value(row.iloc[stock_idx])
         if not name or stock_val is None:
             continue

@@ -166,6 +166,19 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS product_catalog (
+                barcode TEXT PRIMARY KEY,
+                product_name TEXT NOT NULL,
+                normalized_name TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_product_catalog_norm_name ON product_catalog(normalized_name)"
+        )
         conn.commit()
 
 
@@ -712,12 +725,19 @@ def search_sister_group_stock(
             member_ids,
         ).fetchall()
 
+    from app.services.barcode_catalog import normalize_product_name, resolve_barcode
+
+    q_norm = normalize_product_name(query)
     grouped = {}
     for r in rows:
-        b = r["barcode"] or "-"
         pn = r["product_name"] or ""
-        if q and (q not in b.casefold() and q not in pn.casefold()):
-            continue
+        raw_b = (r["barcode"] or "").strip()
+        resolved_b = resolve_barcode(pn, raw_b)
+        b = resolved_b if resolved_b else "-"
+        if q_norm:
+            pn_norm = normalize_product_name(pn)
+            if q_norm not in b.casefold() and q_norm not in pn_norm:
+                continue
         key = f"b:{b.lower()}" if b != "-" else f"n:{pn.casefold()}"
         if key not in grouped:
             grouped[key] = {
