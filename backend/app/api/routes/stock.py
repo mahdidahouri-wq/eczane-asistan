@@ -15,6 +15,7 @@ from app.db.database import (
     dismiss_threshold_suggestion,
     get_ignored_item_keys,
     delete_seasonal_analysis,
+    get_annual_sales_velocity_map,
     get_saved_monthly_sales_map,
     get_seasonal_analysis,
     save_seasonal_analysis,
@@ -114,7 +115,7 @@ async def analyze_stock_file(
                 result.warnings.append(f"{hidden_count} ürün 'Bir Daha Önerme' listenizde olduğu için gizlendi.")
 
         if min_monthly_sales > 0:
-            sales_map = get_saved_monthly_sales_map(pharmacy_id)
+            sales_map = get_annual_sales_velocity_map(pharmacy_id) or get_saved_monthly_sales_map(pharmacy_id)
             if sales_map:
                 kept_low = []
                 skipped_slow_low = 0

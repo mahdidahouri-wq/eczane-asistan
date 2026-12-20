@@ -11,6 +11,7 @@ import {
   unignoreProduct,
 } from "./api/stockApi";
 import { fetchSisterGroupStatus, matchSisterStock, syncSisterStockExcel } from "./api/sisterApi";
+import { fetchSalesHistoryStatus } from "./api/historyApi";
 import Header from "./components/Header";
 import AuthScreen from "./components/AuthScreen";
 import SummaryCards from "./components/SummaryCards";
@@ -26,10 +27,14 @@ import AdminPanelTab from "./components/AdminPanelTab";
 import AccountSettingsTab from "./components/AccountSettingsTab";
 import DailySmartPanels from "./components/DailySmartPanels";
 import DashboardTab from "./components/DashboardTab";
+import SalesHistoryOnboarding from "./components/SalesHistoryOnboarding";
+import AnnualHistoryTab from "./components/AnnualHistoryTab";
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [historyStatus, setHistoryStatus] = useState(null);
+  const [historyChecking, setHistoryChecking] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [minMonthlySales, setMinMonthlySales] = useState(0);
   const [analysis, setAnalysis] = useState(null);
@@ -56,6 +61,8 @@ export default function App() {
           fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {});
           fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
           fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
+          setHistoryChecking(true);
+          fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false));
         }
       })
       .finally(() => setAuthChecking(false));
@@ -95,6 +102,8 @@ export default function App() {
     setSisterGroupStatus({ in_group: false, group: null });
     setIgnoredProducts([]);
     setThresholdSuggestions([]);
+    setHistoryStatus(null);
+    setHistoryChecking(false);
   };
 
   const handleSelectSection = (sectionKey) => {
@@ -277,7 +286,17 @@ export default function App() {
             Oturum kontrol ediliyor...
           </div>
         ) : !user ? (
-          <AuthScreen onAuthenticated={(u) => { setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); }} />
+          <AuthScreen onAuthenticated={(u) => { setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }} />
+        ) : historyChecking ? (
+          <div className="panel" style={{ textAlign: "center" }}>
+            Satış hafızası kontrol ediliyor...
+          </div>
+        ) : user.role !== "admin" && !historyStatus?.is_ready ? (
+          <SalesHistoryOnboarding
+            user={user}
+            onComplete={(meta) => { setHistoryStatus(meta); setActiveTab("history"); }}
+            onLogout={handleLogout}
+          />
         ) : (
           <>
             <nav className="tab-bar" aria-label="Bölümler">
@@ -294,6 +313,13 @@ export default function App() {
                 onClick={() => setActiveTab("daily")}
               >
                 Günlük Sipariş
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${activeTab === "history" ? "active" : ""}`}
+                onClick={() => setActiveTab("history")}
+              >
+                Satış Hafızası
               </button>
               <button
                 type="button"
@@ -473,6 +499,7 @@ export default function App() {
                 />
               </>
             )}
+            {activeTab === "history" && <AnnualHistoryTab onStatusChange={setHistoryStatus} />}
             {activeTab === "analysis" && <SalesAnalysisTab />}
             {activeTab === "hike" && <PriceHikeTab />}
             {activeTab === "duty" && <DutyPrepTab />}

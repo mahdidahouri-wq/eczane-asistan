@@ -179,6 +179,42 @@ def init_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_product_catalog_norm_name ON product_catalog(normalized_name)"
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_monthly_sales (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                year_month TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                season TEXT NOT NULL,
+                qty_sold REAL NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key, year_month),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_monthly_sales_pharmacy_ym ON pharmacy_monthly_sales(pharmacy_id, year_month)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_sales_history_meta (
+                pharmacy_id TEXT PRIMARY KEY,
+                min_date TEXT NOT NULL,
+                max_date TEXT NOT NULL,
+                covered_days INTEGER NOT NULL,
+                months_count INTEGER NOT NULL,
+                unique_products INTEGER NOT NULL,
+                total_units REAL NOT NULL,
+                has_second_year INTEGER NOT NULL DEFAULT 0,
+                last_filename TEXT,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
         conn.commit()
 
 
@@ -1283,3 +1319,362 @@ def delete_seasonal_analysis(pharmacy_id: str) -> bool:
         )
         conn.commit()
     return cur.rowcount > 0
+
+
+def save_pharmacy_sales_history(
+    pharmacy_id: str,
+    rows: List[tuple],
+    meta: dict,
+    replace: bool = False,
+) -> dict:
+    """Eczanenin 1-2 yıllık tarihli satış hareketini kalıcı olarak kaydeder (SQLite + PostgreSQL)."""
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        if replace:
+            conn.execute("DELETE FROM pharmacy_monthly_sales WHERE pharmacy_id = ?", (pharmacy_id,))
+
+        payload = [
+            (pharmacy_id, item_key, ym, bc, pname, season, float(qty), now)
+            for (item_key, ym, bc, pname, season, qty) in rows
+        ]
+        if payload:
+            conn.executemany(
+                """
+                INSERT INTO pharmacy_monthly_sales
+                    (pharmacy_id, item_key, year_month, barcode, product_name, season, qty_sold, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(pharmacy_id, item_key, year_month) DO UPDATE SET
+                    barcode = excluded.barcode,
+                    product_name = excluded.product_name,
+                    season = excluded.season,
+                    qty_sold = excluded.qty_sold,
+                    updated_at = excluded.updated_at
+                """,
+                payload,
+            )
+
+        # Kayıt sonrası gerçek kapsanan aralık/sayıları hesapla
+        ym_rows = conn.execute(
+            """
+            SELECT MIN(year_month) AS min_ym, MAX(year_month) AS max_ym,
+                   COUNT(DISTINCT year_month) AS m_cnt,
+                   COUNT(DISTINCT item_key) AS p_cnt,
+                   COALESCE(SUM(qty_sold), 0) AS total_qty
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+
+        months_count = int(ym_rows["m_cnt"]) if ym_rows and ym_rows["m_cnt"] is not None else int(meta.get("months_count", 0))
+        unique_products = int(ym_rows["p_cnt"]) if ym_rows and ym_rows["p_cnt"] is not None else int(meta.get("unique_products", 0))
+        total_units = round(float(ym_rows["total_qty"]), 2) if ym_rows and ym_rows["total_qty"] is not None else float(meta.get("total_units", 0.0))
+
+        # Mevcut meta ile tarih aralığını genişlet (replace=False ise)
+        prev_meta = None if replace else conn.execute(
+            "SELECT min_date, max_date, covered_days, has_second_year FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+
+        min_date = meta["min_date"]
+        max_date = meta["max_date"]
+        if prev_meta:
+            if prev_meta["min_date"] and prev_meta["min_date"] < min_date:
+                min_date = prev_meta["min_date"]
+            if prev_meta["max_date"] and prev_meta["max_date"] > max_date:
+                max_date = prev_meta["max_date"]
+
+        try:
+            d1 = datetime.fromisoformat(min_date).date()
+            d2 = datetime.fromisoformat(max_date).date()
+            covered_days = (d2 - d1).days + 1
+        except Exception:
+            covered_days = int(meta.get("covered_days", 0))
+
+        has_second = 1 if (
+            meta.get("has_second_year")
+            or months_count >= 22
+            or covered_days >= 650
+            or (prev_meta and int(prev_meta["has_second_year"] or 0) == 1)
+        ) else 0
+
+        conn.execute(
+            """
+            INSERT INTO pharmacy_sales_history_meta
+                (pharmacy_id, min_date, max_date, covered_days, months_count, unique_products, total_units, has_second_year, last_filename, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(pharmacy_id) DO UPDATE SET
+                min_date = excluded.min_date,
+                max_date = excluded.max_date,
+                covered_days = excluded.covered_days,
+                months_count = excluded.months_count,
+                unique_products = excluded.unique_products,
+                total_units = excluded.total_units,
+                has_second_year = excluded.has_second_year,
+                last_filename = excluded.last_filename,
+                updated_at = excluded.updated_at
+            """,
+            (
+                pharmacy_id,
+                min_date,
+                max_date,
+                covered_days,
+                months_count,
+                unique_products,
+                total_units,
+                has_second,
+                meta.get("last_filename", ""),
+                now,
+            ),
+        )
+        conn.commit()
+
+    return get_pharmacy_sales_history_meta(pharmacy_id)
+
+
+def get_pharmacy_sales_history_meta(pharmacy_id: str) -> dict:
+    """Eczanenin yıllık satış hafızası durumunu döndürür."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT min_date, max_date, covered_days, months_count, unique_products,
+                   total_units, has_second_year, last_filename, updated_at
+            FROM pharmacy_sales_history_meta
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return {
+            "is_ready": False,
+            "min_date": None,
+            "max_date": None,
+            "covered_days": 0,
+            "months_count": 0,
+            "unique_products": 0,
+            "total_units": 0.0,
+            "has_second_year": False,
+            "last_filename": None,
+            "updated_at": None,
+        }
+    covered_days = int(row["covered_days"] or 0)
+    months_count = int(row["months_count"] or 0)
+    return {
+        "is_ready": covered_days >= 330 or months_count >= 12,
+        "min_date": row["min_date"],
+        "max_date": row["max_date"],
+        "covered_days": covered_days,
+        "months_count": months_count,
+        "unique_products": int(row["unique_products"] or 0),
+        "total_units": round(float(row["total_units"] or 0.0), 2),
+        "has_second_year": bool(row["has_second_year"]),
+        "last_filename": row["last_filename"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def delete_pharmacy_sales_history(pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        c1 = conn.execute("DELETE FROM pharmacy_monthly_sales WHERE pharmacy_id = ?", (pharmacy_id,))
+        c2 = conn.execute("DELETE FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.commit()
+    return (c1.rowcount or 0) > 0 or (c2.rowcount or 0) > 0
+
+
+def get_annual_sales_velocity_map(pharmacy_id: str) -> dict:
+    """Yıllık satış hafızasından ürün bazlı aylık ortalama satış hızı haritası döndürür."""
+    with get_connection() as conn:
+        meta_row = conn.execute(
+            "SELECT months_count FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if not meta_row:
+            return {}
+        total_months = max(1.0, float(meta_row["months_count"] or 12))
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, SUM(qty_sold) AS total_qty
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            GROUP BY item_key, barcode
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    out = {}
+    for r in rows:
+        monthly_avg = round(float(r["total_qty"] or 0.0) / total_months, 2)
+        ik = r["item_key"]
+        if ik:
+            out[ik] = monthly_avg
+        bc = (r["barcode"] or "").strip().lower()
+        if bc and bc != "-":
+            out[f"b:{bc}"] = monthly_avg
+    return out
+
+
+def get_annual_sales_summary(
+    pharmacy_id: str,
+    season_filter: str = "",
+    query: str = "",
+    ratio_threshold: float = 1.5,
+    limit: int = 300,
+) -> dict:
+    """
+    Eczanenin 1-2 yıllık tarihli satış hafızasından:
+    - 4 mevsimlik aylık ortalama kırılımı (winter, spring, summer, autumn)
+    - 12 aylık mevsimsel profil (Oca..Ara ortalamaları)
+    - Zirve mevsim, zirve ay ve mevsimsellik oranı
+    - Barkod / ürün adı araması ve mevsim filtresi
+    üretir.
+    """
+    from app.services.barcode_catalog import normalize_product_name, resolve_barcode
+    from app.services.sales_history_parser import MONTH_SHORT_TR, SEASON_LABELS
+
+    meta = get_pharmacy_sales_history_meta(pharmacy_id)
+    if not meta["is_ready"] and meta["months_count"] == 0:
+        return {"meta": meta, "summary": None, "items": []}
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, year_month, barcode, product_name, season, qty_sold
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    if not rows:
+        return {"meta": meta, "summary": None, "items": []}
+
+    # Her mevsimde ve her takvim ayında (1..12) kaç farklı YYYY-MM dönemi var?
+    season_months_seen = {"winter": set(), "spring": set(), "summer": set(), "autumn": set()}
+    cal_month_seen = {m: set() for m in range(1, 13)}
+    all_yms = set()
+    by_item = {}
+
+    for r in rows:
+        ym = r["year_month"]
+        all_yms.add(ym)
+        try:
+            cal_m = int(ym.split("-")[1])
+        except Exception:
+            cal_m = 1
+        s_key = r["season"]
+        if s_key in season_months_seen:
+            season_months_seen[s_key].add(ym)
+        if 1 <= cal_m <= 12:
+            cal_month_seen[cal_m].add(ym)
+
+        ik = r["item_key"]
+        raw_bc = (r["barcode"] or "").strip()
+        pn = r["product_name"] or ""
+        if ik not in by_item:
+            bc = resolve_barcode(pn, raw_bc) or "-"
+            by_item[ik] = {
+                "item_key": ik,
+                "barcode": bc,
+                "product_name": pn,
+                "season_totals": {"winter": 0.0, "spring": 0.0, "summer": 0.0, "autumn": 0.0},
+                "month_totals": {m: 0.0 for m in range(1, 13)},
+                "total_sold": 0.0,
+            }
+        qty = float(r["qty_sold"] or 0.0)
+        if s_key in by_item[ik]["season_totals"]:
+            by_item[ik]["season_totals"][s_key] += qty
+        if 1 <= cal_m <= 12:
+            by_item[ik]["month_totals"][cal_m] += qty
+        by_item[ik]["total_sold"] += qty
+
+    total_months_denom = max(1, len(all_yms))
+    season_denoms = {s: max(1, len(ms)) for s, ms in season_months_seen.items()}
+    cal_denoms = {m: max(1, len(ms)) for m, ms in cal_month_seen.items()}
+
+    q_norm = normalize_product_name(query)
+    s_filter = (season_filter or "").strip().lower()
+
+    counts = {"winter": 0, "spring": 0, "summer": 0, "autumn": 0, "stable": 0}
+    items = []
+    # Genel eczane toplamı ay ay
+    pharmacy_monthly_totals = {m: 0.0 for m in range(1, 13)}
+
+    for entry in by_item.values():
+        bc = entry["barcode"]
+        pn = entry["product_name"]
+        for m in range(1, 13):
+            pharmacy_monthly_totals[m] += entry["month_totals"][m] / cal_denoms[m]
+
+        s_avgs = {
+            s: round(entry["season_totals"][s] / season_denoms[s], 2)
+            for s in ("winter", "spring", "summer", "autumn")
+        }
+        monthly_profile = {
+            str(m): round(entry["month_totals"][m] / cal_denoms[m], 2)
+            for m in range(1, 13)
+        }
+        annual_monthly_avg = round(entry["total_sold"] / total_months_denom, 2)
+
+        present_seasons = [(s, s_avgs[s]) for s in ("winter", "spring", "summer", "autumn") if len(season_months_seen[s]) > 0]
+        peak_season, peak_val = max(present_seasons, key=lambda x: x[1]) if present_seasons else ("winter", 0.0)
+        min_val = min(v for _, v in present_seasons) if present_seasons else 0.0
+        ratio = round(peak_val / max(min_val, 0.25), 2)
+
+        if ratio >= ratio_threshold and peak_val >= 1.0:
+            season_key = peak_season
+            season_tag = SEASON_LABELS[peak_season]
+            is_seasonal = True
+            counts[peak_season] += 1
+        else:
+            season_key = "stable"
+            season_tag = "Düzenli"
+            is_seasonal = False
+            counts["stable"] += 1
+
+        peak_month_num = max(range(1, 13), key=lambda m: entry["month_totals"][m] / cal_denoms[m])
+        peak_month_label = MONTH_SHORT_TR[peak_month_num]
+
+        if s_filter and s_filter != "all" and season_key != s_filter:
+            continue
+        if q_norm:
+            pn_norm = normalize_product_name(pn)
+            if q_norm not in bc.casefold() and q_norm not in pn_norm:
+                continue
+
+        items.append(
+            {
+                "barcode": bc,
+                "product_name": pn,
+                "total_sold": round(entry["total_sold"], 1),
+                "monthly_avg": annual_monthly_avg,
+                "winter_avg": s_avgs["winter"],
+                "spring_avg": s_avgs["spring"],
+                "summer_avg": s_avgs["summer"],
+                "autumn_avg": s_avgs["autumn"],
+                "peak_season": season_key,
+                "season_tag": season_tag,
+                "is_seasonal": is_seasonal,
+                "season_ratio": ratio,
+                "peak_month": peak_month_label,
+                "monthly_profile": monthly_profile,
+            }
+        )
+
+    items.sort(key=lambda x: (-x["total_sold"], x["product_name"].casefold()))
+
+    return {
+        "meta": meta,
+        "summary": {
+            "total_products": len(by_item),
+            "winter_count": counts["winter"],
+            "spring_count": counts["spring"],
+            "summer_count": counts["summer"],
+            "autumn_count": counts["autumn"],
+            "stable_count": counts["stable"],
+            "pharmacy_monthly_totals": [
+                {"month": m, "label": MONTH_SHORT_TR[m], "avg_units": round(pharmacy_monthly_totals[m], 1)}
+                for m in range(1, 13)
+            ],
+        },
+        "items": items[:limit],
+    }
