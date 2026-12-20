@@ -97,7 +97,7 @@ export default function AccountSettingsTab({ user, onUserUpdated }) {
               fontWeight: 600,
               padding: "4px 10px",
               borderRadius: "999px",
-              background: "#e0f2fe",
+              background: "var(--navy-soft)",
               color: "#0369a1",
             }}
           >
@@ -160,7 +160,7 @@ export default function AccountSettingsTab({ user, onUserUpdated }) {
               type="email"
               value={user?.email || ""}
               disabled
-              style={{ background: "#f1f5f9", color: "#64748b" }}
+              style={{ background: "var(--navy-soft)", color: "var(--text-muted)" }}
             />
           </div>
 

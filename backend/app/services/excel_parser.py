@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
 from app.core.exceptions import ExcelProcessingError
-from app.services.barcode_catalog import resolve_barcode
+from app.services.barcode_catalog import resolve_product_info
 from app.schemas.stock import (
     DetectedColumns,
     ProductItem,
@@ -283,7 +283,7 @@ def parse_stock_excel(file_bytes: bytes, filename: str, low_stock_threshold: int
     for _, row in data_df.iterrows():
         product_name = _clean_product_name(row.iloc[name_idx])
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
-        barcode = resolve_barcode(product_name, barcode)
+        barcode, product_name = resolve_product_info(product_name, barcode)
         stock_val = _parse_stock_value(row.iloc[stock_idx])
 
         # Tamamen boş satırları atla
@@ -413,7 +413,7 @@ def extract_all_stock_map(file_bytes: bytes, filename: str) -> Tuple[Dict[str, f
     for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
         name = _clean_product_name(row.iloc[name_idx])
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
-        barcode = resolve_barcode(name, barcode)
+        barcode, name = resolve_product_info(name, barcode)
         stock_val = _parse_stock_value(row.iloc[stock_idx])
         norm_name = _normalize_header(name)
         if not name or stock_val is None:

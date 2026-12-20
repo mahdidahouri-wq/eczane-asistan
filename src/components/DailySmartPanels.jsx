@@ -60,7 +60,7 @@ export default function DailySmartPanels({
               </h2>
               <span
                 className="stock-badge neutral"
-                style={{ background: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D" }}
+                style={{ background: "var(--amber-soft)", color: "var(--amber)", border: "1px solid var(--amber-border)" }}
               >
                 {suggestions.length} öneri
               </span>

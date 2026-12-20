@@ -216,3 +216,97 @@ def reset_sales_history(current_user: dict = Depends(get_current_user)):
     pharmacy_id = current_user["pharmacy_id"]
     delete_pharmacy_sales_history(pharmacy_id)
     return {"message": "Yıllık satış hafızası sıfırlandı."}
+
+
+@router.get("/seasonal-plan")
+def get_seasonal_plan_from_memory(
+    months: str = Query("12,1,2"),
+    safety_multiplier: float = Query(1.0, ge=0.5, le=3.0),
+    q: str = Query(""),
+    limit: int = Query(300, ge=1, le=2000),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Kayıtlı 1-2 yıllık Satış Hafızası verisinden, eczacının seçtiği aylara göre
+    (ör. 12,1,2 veya 6,7,8 veya tekil/karma aylar) geriye dönük satış ve
+    sipariş önerisi üretir.
+    """
+    selected_months = []
+    for part in (months or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            m = int(part)
+            if 1 <= m <= 12 and m not in selected_months:
+                selected_months.append(m)
+        except ValueError:
+            continue
+    if not selected_months:
+        raise HTTPException(status_code=400, detail="En az 1 ay seçmelisiniz (1-12).")
+
+    selected_months.sort()
+    pharmacy_id = current_user["pharmacy_id"]
+    data = get_annual_sales_summary(
+        pharmacy_id=pharmacy_id,
+        season_filter="all",
+        query=q,
+        limit=2000,
+    )
+    meta = data.get("meta") or {}
+    all_items = data.get("items") or []
+    if not all_items:
+        return {
+            "meta": meta,
+            "selected_months": selected_months,
+            "safety_multiplier": safety_multiplier,
+            "summary": {
+                "product_count": 0,
+                "total_expected_units": 0.0,
+                "total_recommended_units": 0,
+            },
+            "items": [],
+        }
+
+    plan_items = []
+    total_expected = 0.0
+    total_recommended = 0
+    for it in all_items:
+        profile = it.get("monthly_profile") or {}
+        selected_sum = sum(float(profile.get(str(m), 0.0) or 0.0) for m in selected_months)
+        if selected_sum <= 0:
+            continue
+        selected_monthly_avg = selected_sum / len(selected_months)
+        recommended_qty = int(math.ceil(selected_sum * safety_multiplier))
+        annual_avg = float(it.get("monthly_avg") or 0.0)
+        lift_ratio = round(selected_monthly_avg / max(annual_avg, 0.25), 2)
+
+        total_expected += selected_sum
+        total_recommended += recommended_qty
+        plan_items.append(
+            {
+                "barcode": it["barcode"],
+                "product_name": it["product_name"],
+                "season_tag": it["season_tag"],
+                "peak_month": it["peak_month"],
+                "annual_monthly_avg": round(annual_avg, 2),
+                "selected_months_expected": round(selected_sum, 1),
+                "selected_monthly_avg": round(selected_monthly_avg, 2),
+                "recommended_qty": recommended_qty,
+                "lift_ratio": lift_ratio,
+            }
+        )
+
+    plan_items.sort(key=lambda x: (-x["recommended_qty"], -x["selected_months_expected"], x["product_name"].casefold()))
+
+    return {
+        "meta": meta,
+        "selected_months": selected_months,
+        "safety_multiplier": safety_multiplier,
+        "summary": {
+            "product_count": len(plan_items),
+            "total_expected_units": round(total_expected, 1),
+            "total_recommended_units": int(total_recommended),
+        },
+        "items": plan_items[:limit],
+    }

@@ -52,7 +52,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
               border: "1px solid #cbd5e1",
               borderRadius: "12px",
               padding: "16px",
-              background: "#f8fafc",
+              background: "var(--bg)",
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "4px", color: "#0f172a" }}>
@@ -79,7 +79,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
               border: "1px dashed #94a3b8",
               borderRadius: "12px",
               padding: "16px",
-              background: "#ffffff",
+              background: "var(--white)",
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "4px", color: "#0f172a" }}>

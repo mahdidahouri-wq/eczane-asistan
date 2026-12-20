@@ -466,7 +466,7 @@ export default function PriceHikeTab() {
                 alignItems: "center",
                 marginBottom: "14px",
                 padding: "10px 12px",
-                background: "#f8fafc",
+                background: "var(--bg)",
                 border: "1px solid #e2e8f0",
                 borderRadius: "8px",
               }}
@@ -486,7 +486,7 @@ export default function PriceHikeTab() {
                     padding: "4px 10px",
                     borderRadius: "999px",
                     border: "1px solid #cbd5e1",
-                    background: "#ffffff",
+                    background: "var(--white)",
                     color: "#334155",
                     cursor: "pointer",
                   }}
@@ -503,7 +503,7 @@ export default function PriceHikeTab() {
                   padding: "4px 10px",
                   borderRadius: "999px",
                   border: "none",
-                  background: "#e2e8f0",
+                  background: "var(--navy-soft)",
                   color: "#0f172a",
                   fontWeight: 600,
                   cursor: "pointer",
@@ -561,7 +561,7 @@ export default function PriceHikeTab() {
                             fontWeight: 700,
                             borderRadius: "6px",
                             border: "1px solid #fca5a5",
-                            background: "#fef2f2",
+                            background: "var(--red-soft)",
                             color: "#dc2626",
                             cursor: isLoading ? "not-allowed" : "pointer",
                           }}

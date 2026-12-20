@@ -9,7 +9,7 @@ from app.schemas.stock import (
     HikeSimulationResponse,
     HikeSimulationSummary,
 )
-from app.services.barcode_catalog import resolve_barcode
+from app.services.barcode_catalog import resolve_product_info
 from app.services.excel_parser import (
     BARCODE_EXACT,
     BARCODE_PARTIAL,
@@ -208,7 +208,7 @@ def simulate_price_hike_stock(
     for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
         barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
         product_name = _clean_product_name(row.iloc[name_idx]) if name_idx is not None else ""
-        barcode = resolve_barcode(product_name, barcode)
+        barcode, product_name = resolve_product_info(product_name, barcode)
         qty = _parse_stock_value(row.iloc[qty_idx])
         cost_val = _parse_stock_value(row.iloc[cost_idx]) if cost_idx is not None else None
         retail_val = _parse_stock_value(row.iloc[retail_price_idx]) if retail_price_idx is not None else None

@@ -32,6 +32,7 @@ _LOOSE_NAME_TO_BARCODE_CACHE: Optional[Dict[str, str]] = None
 _COMPACT_NAME_TO_BARCODE_CACHE: Optional[Dict[str, str]] = None
 _OCR_SKELETON_CACHE: Optional[Dict[str, Tuple[str, str]]] = None  # skel -> (barcode, orig_digits)
 _OCR_SKELETON_KEYS: Optional[List[str]] = None
+_BARCODE_TO_NAME_CACHE: Optional[Dict[str, str]] = None
 _LOOKUP_MEMO: Dict[str, Optional[str]] = {}
 
 
@@ -99,12 +100,13 @@ def _extract_digits(compact_text: str) -> str:
 def invalidate_catalog_cache() -> None:
     """Katalog güncellendiğinde bellek önbelleğini sıfırlar."""
     global _NAME_TO_BARCODE_CACHE, _LOOSE_NAME_TO_BARCODE_CACHE
-    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS
+    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS, _BARCODE_TO_NAME_CACHE
     _NAME_TO_BARCODE_CACHE = None
     _LOOSE_NAME_TO_BARCODE_CACHE = None
     _COMPACT_NAME_TO_BARCODE_CACHE = None
     _OCR_SKELETON_CACHE = None
     _OCR_SKELETON_KEYS = None
+    _BARCODE_TO_NAME_CACHE = None
     _LOOKUP_MEMO.clear()
 
 
@@ -161,7 +163,7 @@ def _load_csv_into_caches(
 def _ensure_caches() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]], List[str]]:
     """Önbellekleri önce veritabanından, boş veya hata varsa CSV'den doldurur."""
     global _NAME_TO_BARCODE_CACHE, _LOOSE_NAME_TO_BARCODE_CACHE
-    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS
+    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS, _BARCODE_TO_NAME_CACHE
     if (
         _NAME_TO_BARCODE_CACHE is not None
         and _LOOSE_NAME_TO_BARCODE_CACHE is not None
@@ -205,6 +207,30 @@ def _ensure_caches() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Di
         exact_map, loose_map, compact_map, skeleton_map = _load_csv_into_caches(CATALOG_CSV_PATH)
 
     skeleton_keys = list(skeleton_map.keys())
+    bc_to_name: Dict[str, str] = {}
+    # Always build barcode -> clean canonical product_name map from DB or CSV
+    try:
+        with get_connection() as conn:
+            bc_rows = conn.execute(
+                "SELECT barcode, product_name FROM product_catalog WHERE product_name != ''"
+            ).fetchall()
+            for r in bc_rows:
+                b_val = str(r["barcode"] or "").strip()
+                p_val = str(r["product_name"] or "").strip()
+                if b_val and p_val and b_val not in bc_to_name:
+                    bc_to_name[b_val] = p_val
+    except Exception:
+        pass
+    if not bc_to_name and CATALOG_CSV_PATH.exists():
+        with open(CATALOG_CSV_PATH, mode="r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                b_val = (row.get("barkod") or "").strip()
+                p_val = (row.get("urun_adi") or "").strip()
+                if b_val and p_val and b_val not in bc_to_name:
+                    bc_to_name[b_val] = p_val
+    global _BARCODE_TO_NAME_CACHE
+    if bc_to_name:
+        _BARCODE_TO_NAME_CACHE = bc_to_name
     if exact_map:
         _NAME_TO_BARCODE_CACHE = exact_map
         _LOOSE_NAME_TO_BARCODE_CACHE = loose_map
@@ -328,3 +354,26 @@ def resolve_barcode(product_name: str, existing_barcode: str = "") -> str:
         return cleaned
     found = find_barcode_by_name(product_name)
     return found if found else ""
+
+
+def get_canonical_name_by_barcode(barcode: str) -> Optional[str]:
+    """Barkoda karşılık gelen temiz/resmi ürün adını katalogdan döndürür."""
+    cleaned = (barcode or "").strip()
+    if not cleaned or cleaned == "-":
+        return None
+    _ensure_caches()
+    if _BARCODE_TO_NAME_CACHE and cleaned in _BARCODE_TO_NAME_CACHE:
+        return _BARCODE_TO_NAME_CACHE[cleaned]
+    return None
+
+
+def resolve_product_info(product_name: str, existing_barcode: str = "") -> Tuple[str, str]:
+    """
+    (barcode, clean_product_name) döndürür:
+    1) Barkod yoksa veya '-' ise 5 aşamalı eşleştirme ile barkodu bulur.
+    2) Barkod katalogda varsa bozuk Excel/OCR ürün adını resmi temiz adla değiştirir.
+    """
+    bc = resolve_barcode(product_name, existing_barcode)
+    canonical_name = get_canonical_name_by_barcode(bc) if bc else None
+    clean_name = canonical_name if canonical_name else (product_name or "").strip()
+    return bc, clean_name

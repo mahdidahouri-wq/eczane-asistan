@@ -1,420 +1,376 @@
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  analyzeSeasonalSales,
-  deleteLatestSeasonalAnalysis,
-  downloadSeasonalExcel,
-  fetchLatestSeasonalAnalysis,
-} from "../api/stockApi";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { fetchSeasonalPlanFromMemory } from "../api/historyApi";
 
-const SEASONS = [
-  { key: "winter", label: "Kış", months: "Aralık – Ocak – Şubat" },
-  { key: "spring", label: "İlkbahar", months: "Mart – Nisan – Mayıs" },
-  { key: "summer", label: "Yaz", months: "Haziran – Temmuz – Ağustos" },
-  { key: "autumn", label: "Sonbahar", months: "Eylül – Ekim – Kasım" },
+const MONTHS = [
+  { num: 1, label: "Ocak", short: "Oca" },
+  { num: 2, label: "Şubat", short: "Şub" },
+  { num: 3, label: "Mart", short: "Mar" },
+  { num: 4, label: "Nisan", short: "Nis" },
+  { num: 5, label: "Mayıs", short: "May" },
+  { num: 6, label: "Haziran", short: "Haz" },
+  { num: 7, label: "Temmuz", short: "Tem" },
+  { num: 8, label: "Ağustos", short: "Ağu" },
+  { num: 9, label: "Eylül", short: "Eyl" },
+  { num: 10, label: "Ekim", short: "Eki" },
+  { num: 11, label: "Kasım", short: "Kas" },
+  { num: 12, label: "Aralık", short: "Ara" },
 ];
 
-const SEASON_TAG_MAP = {
-  winter: "Kışlık",
-  spring: "İlkbaharlık",
-  summer: "Yazlık",
-  autumn: "Sonbaharlık",
-};
-
-const TAG_STYLE = {
-  Kışlık: { bg: "#dbeafe", color: "#1d4ed8" },
-  İlkbaharlık: { bg: "#dcfce7", color: "#15803d" },
-  Yazlık: { bg: "#fef3c7", color: "#b45309" },
-  Sonbaharlık: { bg: "#ffedd5", color: "#c2410c" },
-  Sabit: { bg: "#f1f5f9", color: "#475569" },
-};
-
-function _currentSeasonKey() {
-  const m = new Date().getMonth() + 1;
-  if (m === 12 || m <= 2) return "winter";
-  if (m <= 5) return "spring";
-  if (m <= 8) return "summer";
-  return "autumn";
-}
+const SEASON_PRESETS = [
+  { key: "winter", label: "Kış (Ara–Oca–Şub)", months: [12, 1, 2] },
+  { key: "spring", label: "İlkbahar (Mar–Nis–May)", months: [3, 4, 5] },
+  { key: "summer", label: "Yaz (Haz–Tem–Ağu)", months: [6, 7, 8] },
+  { key: "autumn", label: "Sonbahar (Eyl–Eki–Kas)", months: [9, 10, 11] },
+];
 
 export default function SeasonalAnalysisTab() {
-  const [files, setFiles] = useState({ winter: null, spring: null, summer: null, autumn: null });
-  const [targetSeason, setTargetSeason] = useState(_currentSeasonKey());
-  const [targetDays, setTargetDays] = useState(30);
+  const [selectedMonths, setSelectedMonths] = useState([12, 1, 2]);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [safetyMultiplier, setSafetyMultiplier] = useState(1.0);
-  const [filterTag, setFilterTag] = useState("all");
   const [search, setSearch] = useState("");
-
-  const [isLoading, setIsLoading] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [isClearing, setIsClearing] = useState(false);
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [report, setReport] = useState(null);
-  const [savedAt, setSavedAt] = useState(null);
+  const dropdownRef = useRef(null);
 
   useEffect(() => {
-    let active = true;
-    fetchLatestSeasonalAnalysis()
-      .then((data) => {
-        if (!active || !data?.found || !data.result) return;
-        setReport(data.result);
-        setSavedAt(data.updated_at || null);
-        if (data.params) {
-          if (data.params.target_season) setTargetSeason(data.params.target_season);
-          if (data.params.target_days != null) setTargetDays(Number(data.params.target_days));
-          if (data.params.safety_multiplier != null) setSafetyMultiplier(Number(data.params.safety_multiplier));
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setDropdownOpen(false);
+      }
     };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const selectedCount = useMemo(
-    () => Object.values(files).filter(Boolean).length,
-    [files]
-  );
+  const selectedLabel = useMemo(() => {
+    if (!selectedMonths.length) return "Ay seçmek için tıklayın...";
+    const sorted = [...selectedMonths].sort((a, b) => a - b);
+    const preset = SEASON_PRESETS.find(
+      (p) => p.months.length === sorted.length && [...p.months].sort((a, b) => a - b).every((m, i) => m === sorted[i])
+    );
+    if (preset) return preset.label;
+    return sorted
+      .map((m) => MONTHS.find((x) => x.num === m)?.label)
+      .filter(Boolean)
+      .join(", ");
+  }, [selectedMonths]);
 
-  const handleAnalyze = async () => {
-    if (selectedCount < 2) {
-      setError("Lütfen karşılaştırma için en az 2 mevsim Excel dosyası seçin (ör. Kış ve Yaz).");
+  const toggleMonth = (num) => {
+    setSelectedMonths((prev) =>
+      prev.includes(num) ? prev.filter((m) => m !== num) : [...prev, num].sort((a, b) => a - b)
+    );
+  };
+
+  const runAnalysis = async (months = selectedMonths, mult = safetyMultiplier, q = search) => {
+    if (!months.length) {
+      setError("Lütfen en az 1 ay seçin.");
       return;
     }
     setError("");
-    setIsLoading(true);
+    setLoading(true);
     try {
-      const data = await analyzeSeasonalSales(files, targetSeason, targetDays, safetyMultiplier);
-      setReport(data);
-      setSavedAt(new Date().toISOString());
+      const data = await fetchSeasonalPlanFromMemory({
+        months,
+        safetyMultiplier: mult,
+        q,
+        limit: 300,
+      });
+      setResult(data);
     } catch (err) {
-      setError(err.message || "Mevsimsel analiz yapılamadı.");
+      setError(err.message || "Mevsimsel alım önerisi alınamadı.");
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 
-  const handleExport = async () => {
-    if (!filteredItems.length) return;
-    setError("");
-    setIsExporting(true);
-    try {
-      await downloadSeasonalExcel(filteredItems);
-    } catch (err) {
-      setError(err.message || "Excel dosyası indirilemedi.");
-    } finally {
-      setIsExporting(false);
-    }
+  useEffect(() => {
+    runAnalysis([12, 1, 2], 1.0, "");
+  }, []);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setDropdownOpen(false);
+    runAnalysis(selectedMonths, safetyMultiplier, search);
   };
 
-  const handleClear = async () => {
-    setError("");
-    setIsClearing(true);
-    try {
-      await deleteLatestSeasonalAnalysis();
-      setReport(null);
-      setSavedAt(null);
-      setFiles({ winter: null, spring: null, summer: null, autumn: null });
-    } catch (err) {
-      setError(err.message || "Kayıtlı mevsimsel analiz temizlenemedi.");
-    } finally {
-      setIsClearing(false);
-    }
-  };
-
-  const filteredItems = useMemo(() => {
-    const items = report?.items || [];
-    const q = search.trim().toLowerCase();
-    return items.filter((it) => {
-      if (filterTag === "seasonal" && !it.is_seasonal) return false;
-      if (filterTag !== "all" && filterTag !== "seasonal" && it.season_tag !== filterTag) return false;
-      if (q && !`${it.product_name} ${it.barcode}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [report, filterTag, search]);
-
-  const summary = report?.summary;
-  const loadedSeasons = summary?.seasons_loaded || [];
+  const meta = result?.meta;
+  const summary = result?.summary;
+  const items = result?.items || [];
 
   return (
-    <div>
-      {summary && (
-        <section className="summary-grid" aria-label="Mevsimsel Analiz Özeti">
-          <div className="summary-card navy">
-            <span className="card-label">Mevsimsel Ürün (≥1,5x fark)</span>
-            <span className="card-value">{summary.seasonal_products_count}</span>
-            <span className="card-hint">Toplam {summary.total_products} ürün içinde</span>
-          </div>
-          <div className="summary-card amber">
-            <span className="card-label">Yazlık / İlkbaharlık</span>
-            <span className="card-value">
-              {summary.summer_count} / {summary.spring_count}
-            </span>
-            <span className="card-hint">Sıcak dönemde artan ürünler</span>
-          </div>
-          <div className="summary-card red">
-            <span className="card-label">Kışlık / Sonbaharlık</span>
-            <span className="card-value">
-              {summary.winter_count} / {summary.autumn_count}
-            </span>
-            <span className="card-hint">Soğuk dönemde artan ürünler</span>
-          </div>
-          <div className="summary-card green">
-            <span className="card-label">Sabit Giden Ürün</span>
-            <span className="card-value">{summary.stable_count}</span>
-            <span className="card-hint">Yıl boyu benzer hız</span>
-          </div>
-        </section>
-      )}
-
-      {error && (
-        <div className="alert alert-error" role="alert">
-          <strong>Uyarı:</strong> {error}
-        </div>
-      )}
-
-      <section className="panel" aria-label="4 Mevsim Satış Dosyası Yükleme">
-        <h2 className="table-title" style={{ marginBottom: "6px" }}>
-          4 Mevsim Satış Analizi ve Hedef Stok Önerisi
-        </h2>
-        <p className="card-hint" style={{ marginTop: 0, marginBottom: "16px" }}>
-          Her mevsimin 3 aylık satış Excel&apos;ini yükleyin (en az 2 mevsim yeterli). Sonuçlar veritabanına kaydedilir ve yıllık ortalama yerine seçtiğiniz hedef mevsime göre stok önerilir.
-        </p>
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-            gap: "12px",
-            marginBottom: "16px",
-          }}
-        >
-          {SEASONS.map((s) => (
-            <label
-              key={s.key}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "6px",
-                padding: "12px",
-                borderRadius: "10px",
-                border: files[s.key] ? "1.5px solid #16a34a" : "1.5px dashed #cbd5e1",
-                background: files[s.key] ? "#f0fdf4" : "#f8fafc",
-                cursor: "pointer",
-              }}
-            >
-              <span style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>{s.label}</span>
-              <span style={{ fontSize: "12px", color: "#64748b" }}>{s.months}</span>
-              <input
-                type="file"
-                accept=".xlsx,.xls"
-                style={{ fontSize: "12px", marginTop: "4px" }}
-                disabled={isLoading}
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null;
-                  setFiles((prev) => ({ ...prev, [s.key]: f }));
-                }}
-              />
-              {files[s.key] && (
-                <span style={{ fontSize: "11px", color: "#15803d", fontWeight: 600 }}>
-                  Seçildi: {files[s.key].name}
-                </span>
-              )}
-            </label>
-          ))}
+    <div style={{ display: "grid", gap: "16px" }}>
+      <section className="panel" aria-label="Satış Hafızasından Mevsimsel Analiz">
+        <div className="panel-header" style={{ flexDirection: "column", alignItems: "flex-start", gap: "4px" }}>
+          <h2 className="table-title" style={{ margin: 0 }}>
+            Mevsimsel Analiz ve Hedef Ay Önerisi
+          </h2>
+          <p className="upload-hint" style={{ margin: 0 }}>
+            {meta?.min_date && meta?.max_date
+              ? `Hesaplama doğrudan Satış Hafızası verinizden yapılır (${meta.min_date} – ${meta.max_date}, ${meta.months_count} ay). Hangi aylar için alım yapacaksanız aşağıdan seçin.`
+              : "Mevsimsel öneriler doğrudan Ana Pano → Satış Hafızası bölümündeki 1 yıllık verinizden hesaplanır."}
+          </p>
         </div>
 
-        <div className="sales-controls" style={{ marginBottom: "14px" }}>
-          <div className="control-group">
-            <label htmlFor="sea-target">Hedef Mevsim</label>
-            <select
-              id="sea-target"
-              value={targetSeason}
-              onChange={(e) => setTargetSeason(e.target.value)}
-              disabled={isLoading}
-            >
-              {SEASONS.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.label} ({s.months})
-                </option>
-              ))}
-            </select>
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {SEASON_PRESETS.map((preset) => {
+              const active =
+                preset.months.length === selectedMonths.length &&
+                [...preset.months].sort((a, b) => a - b).every((m, i) => m === [...selectedMonths].sort((a, b) => a - b)[i]);
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  className={`tab-btn ${active ? "active" : ""}`}
+                  style={{ border: "1px solid var(--border)" }}
+                  onClick={() => {
+                    setSelectedMonths([...preset.months]);
+                    runAnalysis(preset.months, safetyMultiplier, search);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="control-group">
-            <label htmlFor="sea-days">Hedef Stok Süresi</label>
-            <select
-              id="sea-days"
-              value={targetDays}
-              onChange={(e) => setTargetDays(Number(e.target.value))}
-              disabled={isLoading}
-            >
-              <option value={15}>15 Günlük Stok</option>
-              <option value={30}>30 Günlük Stok (1 Ay)</option>
-              <option value={45}>45 Günlük Stok</option>
-              <option value={60}>60 Günlük Stok (2 Ay)</option>
-            </select>
-          </div>
-
-          <div className="control-group">
-            <label htmlFor="sea-safety">Güvenlik Payı</label>
-            <select
-              id="sea-safety"
-              value={safetyMultiplier}
-              onChange={(e) => setSafetyMultiplier(Number(e.target.value))}
-              disabled={isLoading}
-            >
-              <option value={1.0}>Standart (%0)</option>
-              <option value={1.1}>+%10 Güvenlik Payı</option>
-              <option value={1.2}>+%20 Geçiş Payı</option>
-            </select>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleAnalyze}
-            disabled={isLoading || selectedCount < 2}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "12px",
+              alignItems: "end",
+            }}
           >
-            {isLoading ? "Analiz Ediliyor..." : `Mevsimsel Analiz Yap (${selectedCount}/4 dosya)`}
-          </button>
-          {savedAt && (
-            <span className="card-hint" style={{ margin: 0 }}>
-              Veritabanında kayıtlı (Hedef: <strong>{SEASON_TAG_MAP[summary?.target_season] || summary?.target_season}</strong>)
-            </span>
-          )}
-        </div>
-      </section>
-
-      {report && (
-        <section className="panel" aria-label="Mevsimsel Analiz Sonuçları">
-          <div className="table-header" style={{ flexWrap: "wrap", gap: "10px" }}>
-            <div>
-              <h2 className="table-title">Mevsimsel Karşılaştırma ve Stok Önerisi</h2>
-              <span className="card-hint">
-                Gösterilen: {filteredItems.length} ürün • Hedef: {SEASON_TAG_MAP[summary.target_season] || summary.target_season} ({summary.target_days} günlük)
-              </span>
-            </div>
-
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-              <input
-                type="text"
-                placeholder="Ürün veya barkod ara..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-              />
+            {/* Multi-select month dropdown */}
+            <div ref={dropdownRef} style={{ position: "relative" }}>
+              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" }}>
+                Hedef Aylar ({selectedMonths.length} seçili)
+              </label>
               <button
                 type="button"
-                className="btn btn-success"
-                onClick={handleExport}
-                disabled={isExporting || filteredItems.length === 0}
-              >
-                {isExporting ? "Hazırlanıyor..." : "Excel İndir (.xlsx)"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleClear}
-                disabled={isClearing}
-              >
-                {isClearing ? "Siliniyor..." : "Temizle"}
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "12px" }}>
-            {[
-              { id: "all", label: "Tümü" },
-              { id: "seasonal", label: "Mevsimsel (≥1,5x)" },
-              { id: "Kışlık", label: "Kışlık" },
-              { id: "İlkbaharlık", label: "İlkbaharlık" },
-              { id: "Yazlık", label: "Yazlık" },
-              { id: "Sonbaharlık", label: "Sonbaharlık" },
-              { id: "Sabit", label: "Sabit" },
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFilterTag(f.id)}
+                className="search-input"
+                onClick={() => setDropdownOpen((o) => !o)}
                 style={{
-                  padding: "5px 12px",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  borderRadius: "999px",
-                  border: "1px solid #cbd5e1",
+                  width: "100%",
+                  textAlign: "left",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
                   cursor: "pointer",
-                  background: filterTag === f.id ? "#1e3a5f" : "#ffffff",
-                  color: filterTag === f.id ? "#ffffff" : "#334155",
+                  minHeight: "40px",
                 }}
               >
-                {f.label}
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {selectedLabel}
+                </span>
+                <span style={{ marginLeft: "8px", fontSize: "0.8rem" }}>{dropdownOpen ? "▲" : "▼"}</span>
               </button>
-            ))}
-          </div>
 
-          <div className="table-wrap">
-            <table style={{ fontSize: "13px" }}>
-              <thead>
-                <tr>
-                  <th style={{ padding: "10px 8px" }}>Ürün Adı</th>
-                  {loadedSeasons.includes("winter") && <th style={{ textAlign: "center", padding: "10px 6px" }}>Kış/Ay</th>}
-                  {loadedSeasons.includes("spring") && <th style={{ textAlign: "center", padding: "10px 6px" }}>İlkb./Ay</th>}
-                  {loadedSeasons.includes("summer") && <th style={{ textAlign: "center", padding: "10px 6px" }}>Yaz/Ay</th>}
-                  {loadedSeasons.includes("autumn") && <th style={{ textAlign: "center", padding: "10px 6px" }}>Sonb./Ay</th>}
-                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Yıllık Ort.</th>
-                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Etiket</th>
-                  <th style={{ textAlign: "center", padding: "10px 6px" }}>Hedef Öneri</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredItems.map((it, idx) => {
-                  const st = TAG_STYLE[it.season_tag] || TAG_STYLE.Sabit;
-                  return (
-                    <tr key={`${it.barcode}-${it.product_name}-${idx}`}>
-                      <td style={{ padding: "8px 8px", maxWidth: "240px" }}>{it.product_name}</td>
-                      {loadedSeasons.includes("winter") && (
-                        <td style={{ textAlign: "center", padding: "8px 6px" }}>{it.winter_monthly ?? "-"}</td>
-                      )}
-                      {loadedSeasons.includes("spring") && (
-                        <td style={{ textAlign: "center", padding: "8px 6px" }}>{it.spring_monthly ?? "-"}</td>
-                      )}
-                      {loadedSeasons.includes("summer") && (
-                        <td style={{ textAlign: "center", padding: "8px 6px" }}>{it.summer_monthly ?? "-"}</td>
-                      )}
-                      {loadedSeasons.includes("autumn") && (
-                        <td style={{ textAlign: "center", padding: "8px 6px" }}>{it.autumn_monthly ?? "-"}</td>
-                      )}
-                      <td style={{ textAlign: "center", padding: "8px 6px", fontWeight: 600 }}>
-                        {it.annual_monthly_avg}
-                      </td>
-                      <td style={{ textAlign: "center", padding: "8px 6px" }}>
-                        <span
+              {dropdownOpen && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    right: 0,
+                    zIndex: 40,
+                    marginTop: "6px",
+                    padding: "12px",
+                    borderRadius: "10px",
+                    background: "var(--white)",
+                    border: "1px solid var(--border)",
+                    boxShadow: "var(--shadow)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                      gap: "6px",
+                    }}
+                  >
+                    {MONTHS.map((m) => {
+                      const checked = selectedMonths.includes(m.num);
+                      return (
+                        <label
+                          key={m.num}
                           style={{
-                            fontSize: "11px",
-                            fontWeight: 700,
-                            padding: "3px 8px",
-                            borderRadius: "999px",
-                            background: st.bg,
-                            color: st.color,
-                            whiteSpace: "nowrap",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 8px",
+                            borderRadius: "8px",
+                            border: `1px solid ${checked ? "var(--navy)" : "var(--border)"}`,
+                            background: checked ? "var(--navy-soft)" : "var(--bg)",
+                            color: "var(--text)",
+                            fontSize: "0.85rem",
+                            cursor: "pointer",
+                            userSelect: "none",
                           }}
                         >
-                          {it.season_tag}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: "center", padding: "8px 6px" }}>
-                        <span className="stock-badge recommended">{it.recommended_qty}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleMonth(m.num)}
+                            style={{ margin: 0 }}
+                          />
+                          <span>{m.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: "10px", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ padding: "4px 10px", fontSize: "0.8rem" }}
+                      onClick={() => setSelectedMonths([])}
+                    >
+                      Temizle
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ padding: "4px 12px", fontSize: "0.8rem" }}
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        runAnalysis(selectedMonths, safetyMultiplier, search);
+                      }}
+                    >
+                      Uygula
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" }}>
+                Güvenlik Payı
+              </label>
+              <select
+                className="search-input"
+                style={{ width: "100%", minHeight: "40px" }}
+                value={safetyMultiplier}
+                onChange={(e) => setSafetyMultiplier(Number(e.target.value))}
+              >
+                <option value={1.0}>Standart (%0)</option>
+                <option value={1.1}>+%10 Güvenlik Payı</option>
+                <option value={1.2}>+%20 Güvenlik Payı</option>
+                <option value={1.3}>+%30 Güvenlik Payı</option>
+                <option value={1.5}>+%50 Güvenlik Payı</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" }}>
+                Barkod veya İlaç Ara
+              </label>
+              <input
+                type="search"
+                className="search-input"
+                style={{ width: "100%", minHeight: "40px" }}
+                placeholder="Barkod veya ilaç adı..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ minHeight: "40px" }}
+              disabled={loading || selectedMonths.length === 0}
+            >
+              {loading ? "Hesaplanıyor..." : "Öneri Hesapla"}
+            </button>
+          </div>
+        </form>
+
+        {error && (
+          <div className="alert alert-error" role="alert" style={{ marginTop: "12px", marginBottom: 0 }}>
+            {error}
+          </div>
+        )}
+      </section>
+
+      {summary && (
+        <section className="summary-grid" aria-label="Mevsimsel Öneri Özeti">
+          <div className="summary-card navy">
+            <span className="card-label">Seçili Ay Sayısı</span>
+            <span className="card-value">{selectedMonths.length} ay</span>
+            <span className="card-hint">{selectedLabel}</span>
+          </div>
+          <div className="summary-card navy">
+            <span className="card-label">Listelenen Ürün</span>
+            <span className="card-value">{summary.product_count}</span>
+            <span className="card-hint">Seçili aylarda satışı olan</span>
+          </div>
+          <div className="summary-card amber">
+            <span className="card-label">Beklenen Satış</span>
+            <span className="card-value">{Number(summary.total_expected_units || 0).toLocaleString("tr-TR")}</span>
+            <span className="card-hint">Geçmiş yıl ortalaması (kutu)</span>
+          </div>
+          <div className="summary-card green">
+            <span className="card-label">Önerilen Toplam Alım</span>
+            <span className="card-value">{Number(summary.total_recommended_units || 0).toLocaleString("tr-TR")}</span>
+            <span className="card-hint">Güvenlik payı dahil (kutu)</span>
           </div>
         </section>
       )}
+
+      <section className="panel" aria-label="Mevsimsel Alım Öneri Listesi">
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Barkod</th>
+                <th>Ürün Adı</th>
+                <th>Mevsim</th>
+                <th>Zirve Ay</th>
+                <th>Yıllık Aylık Ort.</th>
+                <th>Seçili Aylarda Beklenen</th>
+                <th>Önerilen Sipariş</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: "center", padding: "24px" }}>
+                    Hesaplanıyor...
+                  </td>
+                </tr>
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: "center", padding: "24px" }}>
+                    {meta?.is_ready
+                      ? "Seçili aylar veya arama için eşleşen ürün bulunamadı."
+                      : "Henüz Satış Hafızası yüklenmemiş. Ana Pano → Satış Hafızası üzerinden 1 yıllık rapor yükleyin."}
+                  </td>
+                </tr>
+              ) : (
+                items.map((it, idx) => (
+                  <tr key={`${it.barcode}-${it.product_name}-${idx}`}>
+                    <td className="mono">{it.barcode}</td>
+                    <td>{it.product_name}</td>
+                    <td>
+                      <span className="stock-badge neutral">{it.season_tag}</span>
+                    </td>
+                    <td>{it.peak_month}</td>
+                    <td>{it.annual_monthly_avg}/ay</td>
+                    <td>{it.selected_months_expected} kutu</td>
+                    <td>
+                      <span className="stock-badge recommended">{it.recommended_qty} kutu</span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

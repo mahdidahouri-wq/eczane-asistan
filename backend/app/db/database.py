@@ -761,14 +761,14 @@ def search_sister_group_stock(
             member_ids,
         ).fetchall()
 
-    from app.services.barcode_catalog import normalize_product_name, resolve_barcode
+    from app.services.barcode_catalog import normalize_product_name, resolve_product_info
 
     q_norm = normalize_product_name(query)
     grouped = {}
     for r in rows:
-        pn = r["product_name"] or ""
+        raw_pn = r["product_name"] or ""
         raw_b = (r["barcode"] or "").strip()
-        resolved_b = resolve_barcode(pn, raw_b)
+        resolved_b, pn = resolve_product_info(raw_pn, raw_b)
         b = resolved_b if resolved_b else "-"
         if q_norm:
             pn_norm = normalize_product_name(pn)
@@ -1528,7 +1528,7 @@ def get_annual_sales_summary(
     - Barkod / ürün adı araması ve mevsim filtresi
     üretir.
     """
-    from app.services.barcode_catalog import normalize_product_name, resolve_barcode
+    from app.services.barcode_catalog import normalize_product_name, resolve_product_info
     from app.services.sales_history_parser import MONTH_SHORT_TR, SEASON_LABELS
 
     meta = get_pharmacy_sales_history_meta(pharmacy_id)
@@ -1571,7 +1571,9 @@ def get_annual_sales_summary(
         raw_bc = (r["barcode"] or "").strip()
         pn = r["product_name"] or ""
         if ik not in by_item:
-            bc = resolve_barcode(pn, raw_bc) or "-"
+            resolved_bc, clean_pn = resolve_product_info(pn, raw_bc)
+            bc = resolved_bc or "-"
+            pn = clean_pn or pn
             by_item[ik] = {
                 "item_key": ik,
                 "barcode": bc,

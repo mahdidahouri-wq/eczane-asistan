@@ -62,7 +62,7 @@ export default function SalesAnalysisTab() {
           display: "inline-flex",
           gap: "6px",
           padding: "4px",
-          background: "#e2e8f0",
+          background: "var(--navy-soft)",
           borderRadius: "10px",
           marginBottom: "16px",
         }}

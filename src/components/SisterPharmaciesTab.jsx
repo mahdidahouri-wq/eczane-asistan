@@ -42,9 +42,9 @@ function getFreshnessInfo(isoStr) {
       level: "none",
       label: "Paylaşılmadı",
       dotColor: "#94A3B8",
-      bg: "#F1F5F9",
-      color: "#475569",
-      border: "#CBD5E1",
+      bg: "var(--navy-soft)",
+      color: "var(--text-muted)",
+      border: "var(--border)",
       relative: "Henüz Excel yüklenmedi",
     };
   }
@@ -58,9 +58,9 @@ function getFreshnessInfo(isoStr) {
       level: "none",
       label: "Bilinmiyor",
       dotColor: "#94A3B8",
-      bg: "#F1F5F9",
-      color: "#475569",
-      border: "#CBD5E1",
+      bg: "var(--navy-soft)",
+      color: "var(--text-muted)",
+      border: "var(--border)",
       relative,
     };
   }
@@ -69,9 +69,9 @@ function getFreshnessInfo(isoStr) {
       level: "fresh",
       label: "Güncel",
       dotColor: "#16A34A",
-      bg: "#DCFCE7",
-      color: "#166534",
-      border: "#86EFAC",
+      bg: "var(--green-soft)",
+      color: "var(--green)",
+      border: "var(--green-border)",
       relative,
     };
   }
@@ -80,9 +80,9 @@ function getFreshnessInfo(isoStr) {
       level: "aging",
       label: "Orta",
       dotColor: "#D97706",
-      bg: "#FEF3C7",
-      color: "#92400E",
-      border: "#FCD34D",
+      bg: "var(--amber-soft)",
+      color: "var(--amber)",
+      border: "var(--amber-border)",
       relative,
     };
   }
@@ -90,9 +90,9 @@ function getFreshnessInfo(isoStr) {
     level: "stale",
     label: "Eski Veri",
     dotColor: "#DC2626",
-    bg: "#FEE2E2",
-    color: "#991B1B",
-    border: "#FCA5A5",
+    bg: "var(--red-soft)",
+    color: "var(--red)",
+    border: "var(--red-border)",
     relative,
   };
 }
@@ -904,7 +904,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
                 </div>
 
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                  <div style={{ display: "inline-flex", gap: "4px", background: "#F1F5F9", padding: "4px", borderRadius: "8px" }}>
+                  <div style={{ display: "inline-flex", gap: "4px", background: "var(--navy-soft)", padding: "4px", borderRadius: "8px" }}>
                     {[30, 60, 90].map((d) => (
                       <button
                         key={d}
@@ -1045,7 +1045,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
                                   </span>
                                 )}
                                 {row.missingForTier > 0 && (
-                                  <span className="stock-badge neutral" style={{ fontSize: "0.72rem", color: "#92400E", background: "#FEF3C7" }}>
+                                  <span className="stock-badge neutral" style={{ fontSize: "0.72rem", color: "var(--amber)", background: "var(--amber-soft)" }}>
                                     Bareme {row.missingForTier} kutu
                                   </span>
                                 )}

@@ -21,7 +21,7 @@ from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
 from app.core.exceptions import ExcelProcessingError
-from app.services.barcode_catalog import resolve_barcode
+from app.services.barcode_catalog import resolve_product_info
 from app.services.excel_parser import (
     BARCODE_EXACT,
     BARCODE_PARTIAL,
@@ -322,7 +322,7 @@ def parse_dated_sales_files(
         for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
             barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
             product_name = _clean_product_name(row.iloc[name_idx]) if name_idx is not None else ""
-            barcode = resolve_barcode(product_name, barcode)
+            barcode, product_name = resolve_product_info(product_name, barcode)
             qty = _parse_stock_value(row.iloc[qty_idx])
             dt = _parse_date_value(row.iloc[date_idx])
 

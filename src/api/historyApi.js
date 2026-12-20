@@ -88,3 +88,19 @@ export async function resetSalesHistory() {
   }
   return response.json();
 }
+
+export async function fetchSeasonalPlanFromMemory({ months = [12, 1, 2], safetyMultiplier = 1.0, q = "", limit = 300 } = {}) {
+  const params = new URLSearchParams();
+  params.set("months", months.join(","));
+  params.set("safety_multiplier", String(safetyMultiplier));
+  if (q) params.set("q", q);
+  params.set("limit", String(limit));
+
+  const response = await fetch(`${API_BASE}/history/seasonal-plan?${params.toString()}`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Mevsimsel alım önerisi hesaplanamadı.");
+  }
+  return response.json();
+}
