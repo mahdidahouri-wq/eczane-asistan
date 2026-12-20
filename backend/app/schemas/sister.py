@@ -45,7 +45,13 @@ class SisterStockMemberEntry(BaseModel):
     pharmacy_name: str
     stock: float
     monthly_avg_sales: Optional[float] = None
-    updated_at: str
+    daily_monthly_avg: Optional[float] = None
+    annual_monthly_avg: Optional[float] = None
+    annual_total_sold: Optional[float] = None
+    annual_months_count: Optional[int] = None
+    days_of_cover: Optional[float] = None
+    sales_source: str = "none"
+    updated_at: str = ""
     is_self: bool = False
 
 

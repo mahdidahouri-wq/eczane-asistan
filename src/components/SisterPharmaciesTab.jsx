@@ -168,6 +168,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
   const [viewMode, setViewMode] = useState("search");
   const [targetDays, setTargetDays] = useState(30);
   const [jointSearch, setJointSearch] = useState("");
+  const [expandedRowKey, setExpandedRowKey] = useState(null);
   const [onlyNeeded, setOnlyNeeded] = useState(true);
   const [mfRules, setMfRules] = useState({});
 
@@ -822,72 +823,181 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {stockData.items.map((item, idx) => (
-                        <tr key={`${item.barcode}-${item.product_name}-${idx}`}>
-                          <td className="mono">{item.barcode}</td>
-                          <td style={{ fontWeight: 500 }}>{item.product_name}</td>
-                          <td style={{ textAlign: "center" }}>
-                            <span className={`stock-badge ${item.total_stock > 0 ? "recommended" : "zero"}`}>
-                              {item.total_stock}
-                            </span>
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            {item.group_monthly_sales !== null && item.group_monthly_sales !== undefined ? (
-                              <strong>{item.group_monthly_sales}/ay</strong>
-                            ) : (
-                              <span className="card-hint">-</span>
-                            )}
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            {item.group_days_of_cover !== null && item.group_days_of_cover !== undefined ? (
-                              <span
-                                className={`stock-badge ${
-                                  item.group_days_of_cover <= 15
-                                    ? "zero"
-                                    : item.group_days_of_cover <= 45
-                                    ? "neutral"
-                                    : "recommended"
-                                }`}
-                              >
-                                {item.group_days_of_cover} gün
-                              </span>
-                            ) : (
-                              <span className="card-hint">-</span>
-                            )}
-                          </td>
-                          <td>
-                            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                              {item.members.map((m) => {
-                                const fresh = getFreshnessInfo(m.updated_at);
-                                return (
+                      {stockData.items.map((item, idx) => {
+                        const rowKey = `${item.barcode}-${item.product_name}-${idx}`;
+                        const isExpanded = expandedRowKey === rowKey;
+                        const toggleExpand = () => setExpandedRowKey((prev) => (prev === rowKey ? null : rowKey));
+                        return (
+                          <React.Fragment key={rowKey}>
+                            <tr>
+                              <td className="mono">{item.barcode}</td>
+                              <td style={{ fontWeight: 500 }}>{item.product_name}</td>
+                              <td style={{ textAlign: "center" }}>
+                                <span className={`stock-badge ${item.total_stock > 0 ? "recommended" : "zero"}`}>
+                                  {item.total_stock}
+                                </span>
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                {item.group_monthly_sales !== null && item.group_monthly_sales !== undefined ? (
+                                  <strong>{item.group_monthly_sales}/ay</strong>
+                                ) : (
+                                  <span className="card-hint">-</span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                {item.group_days_of_cover !== null && item.group_days_of_cover !== undefined ? (
                                   <span
-                                    key={`${m.pharmacy_id}-${idx}`}
-                                    className={`stock-badge ${m.stock > 0 ? "neutral" : "zero"}`}
-                                    style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
-                                    title={`${fresh.label} • Son güncelleme: ${fresh.relative}`}
+                                    className={`stock-badge ${
+                                      item.group_days_of_cover <= 15
+                                        ? "zero"
+                                        : item.group_days_of_cover <= 45
+                                        ? "neutral"
+                                        : "recommended"
+                                    }`}
                                   >
-                                    <span
-                                      style={{
-                                        width: "7px",
-                                        height: "7px",
-                                        borderRadius: "50%",
-                                        background: fresh.dotColor,
-                                        display: "inline-block",
-                                      }}
-                                    />
-                                    {m.is_self ? "Siz" : m.pharmacy_name}: {m.stock}
-                                    {m.monthly_avg_sales !== null && m.monthly_avg_sales !== undefined
-                                      ? ` (${m.monthly_avg_sales}/ay)`
-                                      : ""}
-                                    {" • "}
-                                    {fresh.relative}
+                                    {item.group_days_of_cover} gün
                                   </span>
-                                );
-                              })}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                                ) : (
+                                  <span className="card-hint">-</span>
+                                )}
+                              </td>
+                              <td>
+                                <div
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={toggleExpand}
+                                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggleExpand()}
+                                  title="Her eczanenin stok ve ürün hareketini görmek için tıklayın"
+                                  style={{
+                                    display: "flex",
+                                    gap: "6px",
+                                    flexWrap: "wrap",
+                                    alignItems: "center",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  {item.members.map((m) => {
+                                    const fresh = getFreshnessInfo(m.updated_at);
+                                    return (
+                                      <span
+                                        key={`${m.pharmacy_id}-${idx}`}
+                                        className={`stock-badge ${m.stock > 0 ? "neutral" : "zero"}`}
+                                        style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+                                      >
+                                        <span
+                                          style={{
+                                            width: "7px",
+                                            height: "7px",
+                                            borderRadius: "50%",
+                                            background: fresh.dotColor,
+                                            display: "inline-block",
+                                          }}
+                                        />
+                                        {m.is_self ? "Siz" : m.pharmacy_name}: {m.stock}
+                                        {m.monthly_avg_sales !== null && m.monthly_avg_sales !== undefined
+                                          ? ` (${m.monthly_avg_sales}/ay)`
+                                          : ""}
+                                        {" • "}
+                                        {fresh.relative}
+                                      </span>
+                                    );
+                                  })}
+                                  <span style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginLeft: "4px" }}>
+                                    {isExpanded ? "▲ Gizle" : "▼ Detay"}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={6} style={{ background: "var(--bg)", padding: "12px 16px" }}>
+                                  <div style={{ fontWeight: 600, fontSize: "0.86rem", marginBottom: "8px", color: "var(--text)" }}>
+                                    {item.product_name} ({item.barcode}) — Eczane Bazlı Stok ve Satış Hareketi
+                                  </div>
+                                  <div style={{ overflowX: "auto" }}>
+                                    <table className="data-table" style={{ fontSize: "0.84rem", margin: 0 }}>
+                                      <thead>
+                                        <tr>
+                                          <th>Eczane</th>
+                                          <th style={{ textAlign: "center" }}>Mevcut Stok</th>
+                                          <th style={{ textAlign: "center" }}>Günlük Rapordan Hız</th>
+                                          <th style={{ textAlign: "center" }}>1 Yıllık Hafıza Hızı</th>
+                                          <th style={{ textAlign: "center" }}>Yıllık Toplam Satış</th>
+                                          <th style={{ textAlign: "center" }}>Yeterlilik</th>
+                                          <th style={{ textAlign: "center" }}>Son Güncelleme</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {item.members.map((m) => {
+                                          const fresh = getFreshnessInfo(m.updated_at);
+                                          return (
+                                            <tr key={`detail-${rowKey}-${m.pharmacy_id}`}>
+                                              <td style={{ fontWeight: m.is_self ? 700 : 500 }}>
+                                                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                                                  <span
+                                                    style={{
+                                                      width: "7px",
+                                                      height: "7px",
+                                                      borderRadius: "50%",
+                                                      background: fresh.dotColor,
+                                                      display: "inline-block",
+                                                    }}
+                                                  />
+                                                  {m.is_self ? `${m.pharmacy_name} (Siz)` : m.pharmacy_name}
+                                                </span>
+                                              </td>
+                                              <td style={{ textAlign: "center" }}>
+                                                <span className={`stock-badge ${m.stock > 0 ? "recommended" : "zero"}`}>
+                                                  {m.stock} kutu
+                                                </span>
+                                              </td>
+                                              <td style={{ textAlign: "center" }}>
+                                                {m.daily_monthly_avg !== null && m.daily_monthly_avg !== undefined
+                                                  ? `${m.daily_monthly_avg}/ay`
+                                                  : "—"}
+                                              </td>
+                                              <td style={{ textAlign: "center" }}>
+                                                {m.annual_monthly_avg !== null && m.annual_monthly_avg !== undefined
+                                                  ? `${m.annual_monthly_avg}/ay`
+                                                  : "—"}
+                                              </td>
+                                              <td style={{ textAlign: "center" }}>
+                                                {m.annual_total_sold !== null && m.annual_total_sold !== undefined
+                                                  ? `${m.annual_total_sold} kutu (${m.annual_months_count || 12} ay)`
+                                                  : "—"}
+                                              </td>
+                                              <td style={{ textAlign: "center" }}>
+                                                {m.days_of_cover !== null && m.days_of_cover !== undefined ? (
+                                                  <span
+                                                    className={`stock-badge ${
+                                                      m.days_of_cover <= 15
+                                                        ? "zero"
+                                                        : m.days_of_cover <= 45
+                                                        ? "neutral"
+                                                        : "recommended"
+                                                    }`}
+                                                  >
+                                                    {m.days_of_cover} gün
+                                                  </span>
+                                                ) : (
+                                                  "—"
+                                                )}
+                                              </td>
+                                              <td style={{ textAlign: "center", color: "var(--text-muted)" }}>
+                                                {fresh.relative}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

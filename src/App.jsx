@@ -336,7 +336,7 @@ export default function App() {
                 className={`tab-btn ${activeTab === "analysis" ? "active" : ""}`}
                 onClick={() => setActiveTab("analysis")}
               >
-                Haftalık &amp; Aylık Analiz
+                Dönem Analizi
               </button>
               <button
                 type="button"

@@ -761,10 +761,67 @@ def search_sister_group_stock(
             member_ids,
         ).fetchall()
 
+        annual_meta_rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, months_count, updated_at
+            FROM pharmacy_sales_history_meta
+            WHERE pharmacy_id IN ({placeholders})
+            """,
+            member_ids,
+        ).fetchall()
+        annual_rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, item_key, barcode, product_name, SUM(qty_sold) AS total_qty
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id IN ({placeholders})
+            GROUP BY pharmacy_id, item_key, barcode, product_name
+            """,
+            member_ids,
+        ).fetchall()
+
     from app.services.barcode_catalog import normalize_product_name, resolve_product_info
+
+    annual_months_map = {r["pharmacy_id"]: max(1, int(r["months_count"] or 12)) for r in annual_meta_rows}
+    annual_updated_map = {r["pharmacy_id"]: (r["updated_at"] or "") for r in annual_meta_rows}
 
     q_norm = normalize_product_name(query)
     grouped = {}
+
+    def _ensure_product_member(key, b, pn, pid):
+        if key not in grouped:
+            grouped[key] = {
+                "barcode": b,
+                "product_name": pn,
+                "total_stock": 0.0,
+                "group_monthly_sales": 0.0,
+                "has_sales_data": False,
+                "positive_member_count": 0,
+                "member_map": {},
+            }
+        else:
+            if grouped[key]["barcode"] == "-" and b != "-":
+                grouped[key]["barcode"] = b
+            if not grouped[key]["product_name"] and pn:
+                grouped[key]["product_name"] = pn
+        mm = grouped[key]["member_map"]
+        if pid not in mm:
+            mm[pid] = {
+                "pharmacy_id": pid,
+                "pharmacy_name": name_map.get(pid, "Eczane"),
+                "stock": 0.0,
+                "daily_monthly_avg": None,
+                "annual_monthly_avg": None,
+                "annual_total_sold": None,
+                "annual_months_count": annual_months_map.get(pid),
+                "monthly_avg_sales": None,
+                "days_of_cover": None,
+                "sales_source": "none",
+                "updated_at": "",
+                "is_self": pid == pharmacy_id,
+            }
+        return mm[pid]
+
+    # 1) Günlük paylaşılan stok & satış verisi
     for r in rows:
         raw_pn = r["product_name"] or ""
         raw_b = (r["barcode"] or "").strip()
@@ -775,49 +832,86 @@ def search_sister_group_stock(
             if q_norm not in b.casefold() and q_norm not in pn_norm:
                 continue
         key = f"b:{b.lower()}" if b != "-" else f"n:{pn.casefold()}"
-        if key not in grouped:
-            grouped[key] = {
-                "barcode": b,
-                "product_name": pn,
-                "total_stock": 0.0,
-                "group_monthly_sales": 0.0,
-                "has_sales_data": False,
-                "positive_member_count": 0,
-                "members": [],
-            }
-        stock_val = float(r["stock"])
-        m_sales = float(r["monthly_avg_sales"]) if r["monthly_avg_sales"] is not None else None
-        grouped[key]["total_stock"] += stock_val
-        if m_sales is not None:
-            grouped[key]["has_sales_data"] = True
-            grouped[key]["group_monthly_sales"] += m_sales
-        if stock_val > 0:
-            grouped[key]["positive_member_count"] += 1
-        grouped[key]["members"].append(
-            {
-                "pharmacy_id": r["pharmacy_id"],
-                "pharmacy_name": name_map.get(r["pharmacy_id"], "Eczane"),
-                "stock": stock_val,
-                "monthly_avg_sales": round(m_sales, 2) if m_sales is not None else None,
-                "updated_at": r["updated_at"],
-                "is_self": r["pharmacy_id"] == pharmacy_id,
-            }
-        )
+        m_entry = _ensure_product_member(key, b, pn, r["pharmacy_id"])
+        m_entry["stock"] = float(r["stock"] or 0.0)
+        m_entry["updated_at"] = r["updated_at"] or ""
+        if r["monthly_avg_sales"] is not None:
+            m_entry["daily_monthly_avg"] = round(float(r["monthly_avg_sales"]), 2)
 
-    items = list(grouped.values())
+    # 2) 1-2 yıllık Satış Hafızası verisi
+    for ar in annual_rows:
+        raw_pn = ar["product_name"] or ""
+        raw_b = (ar["barcode"] or "").strip()
+        resolved_b, pn = resolve_product_info(raw_pn, raw_b)
+        b = resolved_b if resolved_b else "-"
+        if q_norm:
+            pn_norm = normalize_product_name(pn)
+            if q_norm not in b.casefold() and q_norm not in pn_norm:
+                continue
+        key = f"b:{b.lower()}" if b != "-" else f"n:{pn.casefold()}"
+        pid = ar["pharmacy_id"]
+        m_entry = _ensure_product_member(key, b, pn, pid)
+        total_qty = float(ar["total_qty"] or 0.0)
+        months_cnt = annual_months_map.get(pid, 12)
+        m_entry["annual_total_sold"] = round((m_entry["annual_total_sold"] or 0.0) + total_qty, 1)
+        m_entry["annual_monthly_avg"] = round(m_entry["annual_total_sold"] / max(1.0, float(months_cnt)), 2)
+        m_entry["annual_months_count"] = months_cnt
+        if not m_entry["updated_at"]:
+            m_entry["updated_at"] = annual_updated_map.get(pid, "")
+
+    items = []
     total_monthly_all = 0.0
-    for item in items:
-        item["total_stock"] = round(item["total_stock"], 2)
-        if item["has_sales_data"] and item["group_monthly_sales"] > 0:
-            item["group_monthly_sales"] = round(item["group_monthly_sales"], 2)
-            daily_vel = item["group_monthly_sales"] / 30.0
-            item["group_days_of_cover"] = round(max(0.0, item["total_stock"]) / daily_vel, 1)
+    for item in grouped.values():
+        member_list = []
+        total_stock = 0.0
+        group_monthly = 0.0
+        has_sales = False
+        positive_count = 0
+
+        for m in item["member_map"].values():
+            d_avg = m["daily_monthly_avg"]
+            a_avg = m["annual_monthly_avg"]
+            if d_avg is not None and a_avg is not None:
+                eff = d_avg if d_avg > 0 else a_avg
+                m["sales_source"] = "both"
+            elif a_avg is not None:
+                eff = a_avg
+                m["sales_source"] = "annual"
+            elif d_avg is not None:
+                eff = d_avg
+                m["sales_source"] = "daily"
+            else:
+                eff = None
+                m["sales_source"] = "none"
+
+            m["monthly_avg_sales"] = round(eff, 2) if eff is not None else None
+            if eff is not None and eff > 0:
+                m["days_of_cover"] = round(max(0.0, m["stock"]) / (eff / 30.0), 1)
+            else:
+                m["days_of_cover"] = None
+
+            total_stock += m["stock"]
+            if eff is not None:
+                has_sales = True
+                group_monthly += eff
+            if m["stock"] > 0:
+                positive_count += 1
+            member_list.append(m)
+
+        member_list.sort(key=lambda x: (not x["is_self"], -x["stock"], x["pharmacy_name"]))
+        item["members"] = member_list
+        item["total_stock"] = round(total_stock, 2)
+        item["positive_member_count"] = positive_count
+        if has_sales and group_monthly > 0:
+            item["group_monthly_sales"] = round(group_monthly, 2)
+            item["group_days_of_cover"] = round(max(0.0, item["total_stock"]) / (item["group_monthly_sales"] / 30.0), 1)
             total_monthly_all += item["group_monthly_sales"]
         else:
-            item["group_monthly_sales"] = round(item["group_monthly_sales"], 2) if item["has_sales_data"] else None
+            item["group_monthly_sales"] = round(group_monthly, 2) if has_sales else None
             item["group_days_of_cover"] = None
         item.pop("has_sales_data", None)
-        item["members"].sort(key=lambda m: (-m["stock"], m["pharmacy_name"]))
+        item.pop("member_map", None)
+        items.append(item)
 
     items.sort(key=lambda x: (-x["total_stock"], x["product_name"].casefold()))
     total_units = round(sum(max(0.0, x["total_stock"]) for x in items), 2)

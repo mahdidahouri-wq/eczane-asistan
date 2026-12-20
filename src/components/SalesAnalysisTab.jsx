@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { analyzeStandaloneSales, downloadSalesAnalysisExcel } from "../api/stockApi";
 import SeasonalAnalysisTab from "./SeasonalAnalysisTab";
+import MfModuleTab from "./MfModuleTab";
 
 export default function SalesAnalysisTab() {
   const inputRef = useRef(null);
@@ -81,8 +82,8 @@ export default function SalesAnalysisTab() {
             fontSize: "14px",
             fontWeight: 600,
             cursor: "pointer",
-            background: mode === "standard" ? "#1e3a5f" : "transparent",
-            color: mode === "standard" ? "#ffffff" : "#334155",
+            background: mode === "standard" ? "var(--navy)" : "transparent",
+            color: mode === "standard" ? "#ffffff" : "var(--text)",
           }}
         >
           Standart Dönem Analizi
@@ -99,16 +100,36 @@ export default function SalesAnalysisTab() {
             fontSize: "14px",
             fontWeight: 600,
             cursor: "pointer",
-            background: mode === "seasonal" ? "#1e3a5f" : "transparent",
-            color: mode === "seasonal" ? "#ffffff" : "#334155",
+            background: mode === "seasonal" ? "var(--navy)" : "transparent",
+            color: mode === "seasonal" ? "#ffffff" : "var(--text)",
           }}
         >
           Mevsimsel Analiz (4 Mevsim)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "mf"}
+          onClick={() => setMode("mf")}
+          style={{
+            padding: "8px 16px",
+            borderRadius: "8px",
+            border: "none",
+            fontSize: "14px",
+            fontWeight: 600,
+            cursor: "pointer",
+            background: mode === "mf" ? "var(--navy)" : "transparent",
+            color: mode === "mf" ? "#ffffff" : "var(--text)",
+          }}
+        >
+          MF Modülü
         </button>
       </div>
 
       {mode === "seasonal" ? (
         <SeasonalAnalysisTab />
+      ) : mode === "mf" ? (
+        <MfModuleTab />
       ) : (
         <>
       <section className="summary-grid" aria-label="Satış Analizi Özeti">
@@ -139,7 +160,7 @@ export default function SalesAnalysisTab() {
         </div>
       )}
 
-      <section className="panel" aria-label="Haftalık ve Aylık Satış Raporu Yükleme">
+      <section className="panel" aria-label="Dönem Analizi Satış Raporu Yükleme">
         <div className="sales-controls" style={{ marginTop: 0, marginBottom: "18px" }}>
           <div className="control-group">
             <label htmlFor="standalone-period">Rapor Dönemi</label>

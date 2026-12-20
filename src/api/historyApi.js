@@ -104,3 +104,36 @@ export async function fetchSeasonalPlanFromMemory({ months = [12, 1, 2], safetyM
   }
   return response.json();
 }
+
+export async function analyzeMfProduct({
+  query = "",
+  targetMode = "monthly",
+  targetMonths = [12, 1, 2],
+  excelPeriod = "auto",
+  buyQty = 10,
+  freeQty = 2,
+  currentStock = "",
+  file = null,
+} = {}) {
+  const formData = new FormData();
+  formData.append("query", query);
+  formData.append("target_mode", targetMode);
+  formData.append("target_months", targetMonths.join(","));
+  formData.append("excel_period", excelPeriod);
+  formData.append("buy_qty", String(buyQty));
+  formData.append("free_qty", String(freeQty));
+  formData.append("current_stock", currentStock === null || currentStock === undefined ? "" : String(currentStock));
+  if (file) {
+    formData.append("file", file);
+  }
+
+  const response = await fetch(`${API_BASE}/history/mf-analyze`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+  if (!response.ok) {
+    await _handleError(response, "MF analizi hesaplanamadı.");
+  }
+  return response.json();
+}
