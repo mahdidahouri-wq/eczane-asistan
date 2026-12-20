@@ -118,7 +118,7 @@ export default function DutyPrepTab() {
               onClick={() => day1Ref.current?.click()}
               disabled={isLoading}
             >
-              {day1File ? `✓ ${day1File.name}` : "1. Gün Excel Seç (Akşam)"}
+              {day1File ? `✓ ${day1File.name}` : "1. Gün Dosya Seç (Excel / PDF)"}
             </button>
           </div>
 
@@ -137,7 +137,7 @@ export default function DutyPrepTab() {
               onClick={() => day2Ref.current?.click()}
               disabled={isLoading}
             >
-              {day2File ? `✓ ${day2File.name}` : "2. Gün Excel Seç (Gece/Sabah)"}
+              {day2File ? `✓ ${day2File.name}` : "2. Gün Dosya Seç (Excel / PDF)"}
             </button>
           </div>
 

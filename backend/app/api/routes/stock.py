@@ -64,7 +64,7 @@ def _validate_excel_filename(filename: str):
     if not filename.lower().endswith(settings.ALLOWED_EXTENSIONS):
         raise HTTPException(
             status_code=400,
-            detail="Desteklenmeyen dosya formatı. Lütfen .xlsx veya .xls uzantılı bir Excel dosyası yükleyin.",
+            detail="Desteklenmeyen dosya formatı. Lütfen .xlsx, .xls veya .pdf dosyası yükleyin.",
         )
 
 

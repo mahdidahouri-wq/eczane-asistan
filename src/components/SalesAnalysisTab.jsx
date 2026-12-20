@@ -228,7 +228,7 @@ export default function SalesAnalysisTab() {
               : "Haftalık veya Aylık Satış Excel Dosyasını Yükleyin"}
           </h2>
           <p className="upload-subtitle">
-            Bilge Eczanem satış hareketi Excel dosyanızı (.xlsx veya .xls) sürükleyip bırakın ya da seçin.
+            Bilge Eczanem satış hareketi dosyanızı (.xlsx, .xls veya .pdf) sürükleyip bırakın ya da seçin.
           </p>
 
           <button

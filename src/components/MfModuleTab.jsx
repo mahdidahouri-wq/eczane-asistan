@@ -149,7 +149,7 @@ export default function MfModuleTab() {
             </div>
 
             <div className="control-group" style={{ flex: "1 1 260px" }}>
-              <label htmlFor="mf-excel-file">Ürün Bazlı Excel (Opsiyonel)</label>
+              <label htmlFor="mf-excel-file">Ürün Bazlı Dosya — Excel / PDF (Opsiyonel)</label>
               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                 <input
                   ref={fileInputRef}
@@ -191,7 +191,7 @@ export default function MfModuleTab() {
 
             {excelFile && (
               <div className="control-group" style={{ flex: "0 0 180px" }}>
-                <label htmlFor="mf-excel-period">Excel Dönemi</label>
+                <label htmlFor="mf-excel-period">Dosya Dönemi</label>
                 <select
                   id="mf-excel-period"
                   value={excelPeriod}

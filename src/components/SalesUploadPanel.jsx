@@ -67,7 +67,7 @@ export default function SalesUploadPanel({ isMerging, salesSummary, onSalesSelec
             disabled={isMerging}
             onClick={() => inputRef.current?.click()}
           >
-            {isMerging ? "Hesaplanıyor..." : "Satış Raporu Yükle (.xlsx / .xls)"}
+            {isMerging ? "Hesaplanıyor..." : "Satış Raporu Yükle (.xlsx / .xls / .pdf)"}
           </button>
         </div>
       </div>

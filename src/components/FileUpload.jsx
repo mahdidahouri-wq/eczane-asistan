@@ -69,7 +69,7 @@ export default function FileUpload({ isLoading, onFileSelected }) {
         {isLoading ? "Stok Dosyası Analiz Ediliyor..." : "Bilge Eczanem Excel Dosyasını Yükleyin"}
       </h2>
       <p className="upload-subtitle">
-        Günlük stok listenizi (.xlsx veya .xls) buraya sürükleyip bırakın ya da cihazınızdan seçin.
+        Günlük stok listenizi (.xlsx, .xls veya .pdf) buraya sürükleyip bırakın ya da cihazınızdan seçin.
       </p>
 
       <button

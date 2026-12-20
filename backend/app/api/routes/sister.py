@@ -175,7 +175,7 @@ async def sync_stock_excel(
     if not filename.lower().endswith(settings.ALLOWED_EXTENSIONS):
         raise HTTPException(
             status_code=400,
-            detail="Desteklenmeyen dosya formatı. Lütfen .xlsx veya .xls dosyası yükleyin.",
+            detail="Desteklenmeyen dosya formatı. Lütfen .xlsx, .xls veya .pdf dosyası yükleyin.",
         )
     if period_days < 1 or period_days > 365:
         raise HTTPException(status_code=400, detail="Rapor dönemi 1 ile 365 gün arasında olmalıdır.")
