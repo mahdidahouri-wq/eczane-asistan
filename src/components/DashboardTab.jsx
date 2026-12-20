@@ -278,7 +278,7 @@ export default function DashboardTab({
                   <button
                     type="button"
                     className="btn btn-outline"
-                    style={{ padding: "4px 12px", fontSize: "0.82rem", background: "#FFFFFF" }}
+                    style={{ padding: "4px 12px", fontSize: "0.82rem" }}
                     onClick={() => onNavigateTab(it.tab)}
                   >
                     {it.actionLabel}

@@ -162,7 +162,7 @@ export default function AnnualHistoryTab({ onStatusChange }) {
 
             {monthlyTotals.length > 0 && (
               <div style={{ marginTop: "8px" }}>
-                <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "8px", color: "#334155" }}>
+                <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "8px", color: "var(--text)" }}>
                   Eczane Geneli Aylık Ortalama Kutu Satışı
                 </div>
                 <div
@@ -174,8 +174,8 @@ export default function AnnualHistoryTab({ onStatusChange }) {
                     height: "96px",
                     padding: "8px",
                     borderRadius: "10px",
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
+                    background: "var(--bg)",
+                    border: "1px solid var(--border)",
                   }}
                 >
                   {monthlyTotals.map((m) => {
@@ -190,11 +190,11 @@ export default function AnnualHistoryTab({ onStatusChange }) {
                           style={{
                             width: "100%",
                             height: `${Math.round(pct * 0.65)}%`,
-                            background: "#0f766e",
+                            background: "var(--navy)",
                             borderRadius: "4px 4px 0 0",
                           }}
                         />
-                        <span style={{ fontSize: "0.7rem", color: "#475569" }}>{m.label}</span>
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>{m.label}</span>
                       </div>
                     );
                   })}
@@ -214,10 +214,10 @@ export default function AnnualHistoryTab({ onStatusChange }) {
             marginTop: "14px",
             padding: "10px 12px",
             borderRadius: "10px",
-            background: "#f1f5f9",
+            background: "var(--navy-soft)",
           }}
         >
-          <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "#1e293b" }}>
+          <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)" }}>
             {meta?.has_second_year ? "Ek Dönem Raporu Ekle / Güncelle:" : "2. Yıl (Opsiyonel) Raporu Ekle:"}
           </span>
           <input
