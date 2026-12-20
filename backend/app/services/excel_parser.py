@@ -215,16 +215,121 @@ def _parse_stock_value(value: object) -> Optional[float]:
 
 
 def parse_stock_excel(file_bytes: bytes, filename: str, low_stock_threshold: int = 3) -> StockAnalysisResponse:
-    """Bilge Grup Eczanem veya benzeri Excel (.xlsx/.xls) stok dosyasını okur ve analiz eder."""
+    """Bilge Grup Eczanem veya benzeri Excel (.xlsx/.xls) ya da PDF stok dosyasını okur ve analiz eder."""
     if not file_bytes:
-        raise ExcelProcessingError("Yüklenen dosya boş görünüyor. Lütfen geçerli bir Excel dosyası seçin.")
+        raise ExcelProcessingError("Yüklenen dosya boş görünüyor. Lütfen geçerli bir dosya seçin.")
 
-    lower_name = filename.lower()
     from app.services.spreadsheet_reader import read_table_file
     raw_df = read_table_file(file_bytes, filename)
 
     if raw_df.empty:
-        raise ExcelProcessingError("Güncel stok Excel dosyasında veri bulunamadı.")
+        raise ExcelProcessingError("Yüklenen dosyada herhangi bir veri bulunamadı.")
+
+    best_row_idx = -1
+    best_cols: Tuple[Optional[int], Optional[int], Optional[int], int] = (None, None, None, 0)
+    for row_idx in range(min(20, len(raw_df))):
+        b_idx, n_idx, s_idx, score = _score_columns(raw_df.iloc[row_idx].tolist())
+        if n_idx is not None and s_idx is not None and score > best_cols[3]:
+            best_row_idx = row_idx
+            best_cols = (b_idx, n_idx, s_idx, score)
+
+    barcode_idx, name_idx, stock_idx, _ = best_cols
+    if best_row_idx == -1 or name_idx is None or stock_idx is None:
+        raise ExcelProcessingError(
+            "Dosyada 'Ürün Adı' ve 'Stok Miktarı' sütunları otomatik tespit edilemedi. "
+            "Lütfen Bilge Eczanem standart stok raporunu yükleyin."
+        )
+
+    header_row = raw_df.iloc[best_row_idx].tolist()
+    detected_columns = DetectedColumns(
+        barcode_column=str(header_row[barcode_idx]).strip() if barcode_idx is not None else None,
+        product_name_column=str(header_row[name_idx]).strip(),
+        stock_column=str(header_row[stock_idx]).strip(),
+        header_row_index=best_row_idx + 1,
+    )
+
+    warnings: List[str] = []
+    if barcode_idx is None:
+        warnings.append("Dosyada barkod sütunu tespit edilemedi; ürünler katalog ve ürün adı ile eşleştirildi.")
+
+    dedup: Dict[str, ProductItem] = {}
+    duplicate_count = 0
+    skipped_rows_count = 0
+
+    for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
+        raw_name = _clean_product_name(row.iloc[name_idx])
+        raw_barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
+        if not raw_name:
+            skipped_rows_count += 1
+            continue
+
+        stock_val = _parse_stock_value(row.iloc[stock_idx])
+        if stock_val is None:
+            skipped_rows_count += 1
+            continue
+
+        barcode, name = resolve_product_info(raw_name, raw_barcode)
+        key = barcode.lower() if (barcode and barcode != "-") else f"n:{_normalize_header(name)}"
+
+        if key in dedup:
+            duplicate_count += 1
+            # Daha düşük / kritik stok değerini koru
+            if stock_val < dedup[key].stock:
+                dedup[key].stock = stock_val
+            continue
+
+        dedup[key] = ProductItem(
+            barcode=barcode if barcode else "-",
+            product_name=name,
+            stock=float(stock_val),
+        )
+
+    all_items = list(dedup.values())
+    all_items.sort(key=lambda it: turkish_sort_key(it.product_name))
+
+    order_list = [it for it in all_items if it.stock == 0]
+    low_stock_items = [it for it in all_items if 0 < it.stock <= low_stock_threshold]
+    low_stock_items.sort(key=lambda it: (it.stock, turkish_sort_key(it.product_name)))
+    negative_stock_items = [it for it in all_items if it.stock < 0]
+    in_stock_count = sum(1 for it in all_items if it.stock > 0)
+
+    if duplicate_count > 0:
+        warnings.append(f"{duplicate_count} mükerrer kayıt tekilleştirildi.")
+    if negative_stock_items:
+        warnings.append(f"Stok miktarı negatif olan {len(negative_stock_items)} ürün tespit edildi; sipariş listesine dahil edilmedi.")
+
+    summary = StockSummary(
+        total_products=len(all_items),
+        in_stock_count=in_stock_count,
+        zero_stock_count=len(order_list),
+        low_stock_count=len(low_stock_items),
+        low_stock_threshold=low_stock_threshold,
+        negative_stock_count=len(negative_stock_items),
+        duplicate_count=duplicate_count,
+        skipped_rows_count=skipped_rows_count,
+    )
+
+    return StockAnalysisResponse(
+        filename=filename,
+        summary=summary,
+        detected_columns=detected_columns,
+        order_list=order_list,
+        low_stock_items=low_stock_items,
+        negative_stock_items=negative_stock_items,
+        warnings=warnings,
+    )
+
+
+def extract_all_stock_map(file_bytes: bytes, filename: str) -> Tuple[Dict[str, float], Dict[str, float]]:
+    """Excel (.xlsx/.xls) veya PDF stok dosyasındaki tüm ürünlerin stok miktarlarını (barkod -> stok, ad -> stok) döndürür."""
+    if not file_bytes:
+        raise ExcelProcessingError("Güncel stok dosyası boş görünüyor.")
+
+    from app.services.spreadsheet_reader import read_table_file
+    raw_df = read_table_file(file_bytes, filename)
+
+    if raw_df.empty:
+        raise ExcelProcessingError("Güncel stok dosyasında veri bulunamadı.")
 
     best_row_idx = -1
     best_cols: Tuple[Optional[int], Optional[int], Optional[int], int] = (None, None, None, 0)
@@ -249,7 +354,7 @@ def parse_stock_excel(file_bytes: bytes, filename: str, low_stock_threshold: int
         norm_name = _normalize_header(name)
         if not name or stock_val is None:
             continue
-        if barcode and barcode.lower() not in by_barcode:
+        if barcode and barcode != "-" and barcode.lower() not in by_barcode:
             by_barcode[barcode.lower()] = stock_val
         if norm_name and norm_name not in by_name:
             by_name[norm_name] = stock_val
