@@ -175,49 +175,44 @@ export default function SeasonalAnalysisTab() {
                     top: "100%",
                     left: 0,
                     right: 0,
+                    minWidth: "240px",
                     zIndex: 40,
                     marginTop: "6px",
-                    padding: "12px",
+                    padding: "10px",
                     borderRadius: "10px",
                     background: "var(--white)",
                     border: "1px solid var(--border)",
-                    boxShadow: "var(--shadow)",
+                    boxShadow: "0 10px 25px rgba(0,0,0,0.28)",
                   }}
                 >
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                      gridTemplateColumns: "repeat(3, 1fr)",
                       gap: "6px",
                     }}
                   >
                     {MONTHS.map((m) => {
-                      const checked = selectedMonths.includes(m.num);
+                      const active = selectedMonths.includes(m.num);
                       return (
-                        <label
+                        <button
                           key={m.num}
+                          type="button"
+                          onClick={() => toggleMonth(m.num)}
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            padding: "6px 8px",
-                            borderRadius: "8px",
-                            border: `1px solid ${checked ? "var(--navy)" : "var(--border)"}`,
-                            background: checked ? "var(--navy-soft)" : "var(--bg)",
-                            color: "var(--text)",
-                            fontSize: "0.85rem",
+                            padding: "7px 6px",
+                            borderRadius: "6px",
+                            border: active ? "1px solid var(--navy)" : "1px solid var(--border)",
+                            background: active ? "var(--navy)" : "var(--bg)",
+                            color: active ? "#ffffff" : "var(--text)",
+                            fontSize: "12px",
+                            fontWeight: 600,
                             cursor: "pointer",
-                            userSelect: "none",
+                            textAlign: "center",
                           }}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleMonth(m.num)}
-                            style={{ margin: 0 }}
-                          />
-                          <span>{m.label}</span>
-                        </label>
+                          {m.label}
+                        </button>
                       );
                     })}
                   </div>
