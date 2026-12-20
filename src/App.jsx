@@ -35,6 +35,20 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [historyStatus, setHistoryStatus] = useState(null);
   const [historyChecking, setHistoryChecking] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem("eczane_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", darkMode ? "dark" : "light");
+    try {
+      localStorage.setItem("eczane_theme", darkMode ? "dark" : "light");
+    } catch {}
+  }, [darkMode]);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [minMonthlySales, setMinMonthlySales] = useState(0);
   const [analysis, setAnalysis] = useState(null);
@@ -278,6 +292,9 @@ export default function App() {
         user={user}
         onLogout={handleLogout}
         onOpenAccount={() => setActiveTab("account")}
+        onOpenAdmin={() => setActiveTab("admin")}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
       />
 
       <main className="main-content">
@@ -316,13 +333,6 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`tab-btn ${activeTab === "history" ? "active" : ""}`}
-                onClick={() => setActiveTab("history")}
-              >
-                Satış Hafızası
-              </button>
-              <button
-                type="button"
                 className={`tab-btn ${activeTab === "analysis" ? "active" : ""}`}
                 onClick={() => setActiveTab("analysis")}
               >
@@ -349,15 +359,6 @@ export default function App() {
               >
                 Kardeş Eczaneler
               </button>
-              {user.role === "admin" && (
-                <button
-                  type="button"
-                  className={`tab-btn ${activeTab === "admin" ? "active" : ""}`}
-                  onClick={() => setActiveTab("admin")}
-                >
-                  Yönetici Paneli
-                </button>
-              )}
             </nav>
 
             {activeTab === "dashboard" && (
@@ -367,6 +368,7 @@ export default function App() {
                 thresholdSuggestions={thresholdSuggestions}
                 ignoredProducts={ignoredProducts}
                 sisterGroupStatus={sisterGroupStatus}
+                historyStatus={historyStatus}
                 onNavigateTab={(tab) => {
                   setActiveTab(tab === "runout" ? "daily" : tab);
                 }}

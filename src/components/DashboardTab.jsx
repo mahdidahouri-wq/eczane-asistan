@@ -58,6 +58,7 @@ export default function DashboardTab({
   thresholdSuggestions = [],
   ignoredProducts = [],
   sisterGroupStatus,
+  historyStatus,
   onNavigateTab,
 }) {
   const freshness = useMemo(() => computeFreshnessStats(sisterGroupStatus), [sisterGroupStatus]);
@@ -125,6 +126,38 @@ export default function DashboardTab({
         <span className="card-hint">
           Sabah özeti ve sık kullanılan işlemler tek ekranda. Kartlara tıklayarak ilgili bölüme geçebilirsiniz.
         </span>
+      </section>
+
+      <section
+        className="panel"
+        aria-label="Satış Hafızası"
+        style={{
+          marginBottom: "16px",
+          padding: "16px 20px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <div>
+          <h3 className="table-title" style={{ margin: "0 0 4px 0", fontSize: "1.05rem" }}>
+            Satış Hafızası
+          </h3>
+          <span className="card-hint">
+            {historyStatus?.is_ready
+              ? `Kapsam: ${historyStatus.min_date} – ${historyStatus.max_date} • ${historyStatus.months_count} ay • ${historyStatus.unique_products} ürün • ${Number(historyStatus.total_units || 0).toLocaleString("tr-TR")} kutu`
+              : "1 yıllık tarihli ürün hareketi raporu henüz yüklenmedi. Günlük, mevsimsel ve zam analizleri bu veriden beslenir."}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onNavigateTab("history")}
+        >
+          {historyStatus?.is_ready ? "Satış Hafızasını Aç" : "Rapor Yükle"}
+        </button>
       </section>
 
       <section className="summary-grid" aria-label="Ana Pano Özet Kartları" style={{ marginBottom: "16px" }}>

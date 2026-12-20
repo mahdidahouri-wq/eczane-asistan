@@ -1,10 +1,21 @@
 import React from "react";
 
-export default function Header({ canInstallPwa, onInstallPwa, user, onLogout, onOpenAccount }) {
+export default function Header({
+  canInstallPwa,
+  onInstallPwa,
+  user,
+  onLogout,
+  onOpenAccount,
+  onOpenAdmin,
+  darkMode = false,
+  onToggleDarkMode,
+}) {
   const trialText =
     user && user.plan === "trial" && user.trial_days_left !== null && user.trial_days_left !== undefined
       ? ` • Deneme: ${user.trial_days_left} gün kaldı`
       : "";
+
+  const isAdmin = user?.role === "admin";
 
   return (
     <header className="header">
@@ -32,7 +43,23 @@ export default function Header({ canInstallPwa, onInstallPwa, user, onLogout, on
               Ana Ekrana Ekle
             </button>
           )}
-          {user && onOpenAccount && (
+          {onToggleDarkMode && (
+            <button
+              type="button"
+              className="pwa-install-btn"
+              onClick={onToggleDarkMode}
+              title={darkMode ? "Açık temaya geç" : "Koyu temaya geç"}
+              aria-label={darkMode ? "Açık temaya geç" : "Koyu temaya geç"}
+            >
+              {darkMode ? "☀️ Açık" : "🌙 Koyu"}
+            </button>
+          )}
+          {user && isAdmin && onOpenAdmin && (
+            <button type="button" className="pwa-install-btn" onClick={onOpenAdmin}>
+              Yönetici
+            </button>
+          )}
+          {user && !isAdmin && onOpenAccount && (
             <button type="button" className="pwa-install-btn" onClick={onOpenAccount}>
               Hesabım
             </button>
