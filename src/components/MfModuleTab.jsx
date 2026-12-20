@@ -68,7 +68,7 @@ export default function MfModuleTab() {
   const runAnalysis = async (overrideQuery = null) => {
     const effectiveQuery = overrideQuery !== null ? overrideQuery : query;
     if (!excelFile && !effectiveQuery.trim()) {
-      setError("Lütfen bir ilaç adı/barkod girin veya ürün bazlı Excel yükleyin.");
+      setError("Lütfen bir ilaç adı/barkod girin veya ürün bazlı Excel / PDF yükleyin.");
       return;
     }
     setError("");
@@ -121,7 +121,7 @@ export default function MfModuleTab() {
         </h2>
         <p style={{ marginTop: 0, marginBottom: "18px", color: "var(--text-muted)", fontSize: "14px" }}>
           İlaç adı veya barkod girerek <strong>Satış Hafızası</strong> üzerinden mevsimsel hareketi çekin; isterseniz
-          ürün bazlı aylık, mevsimlik veya yıllık Excel yükleyip o veriyi esas alın.
+          ürün bazlı aylık, mevsimlik veya yıllık Excel / PDF yükleyip o veriyi esas alın.
         </p>
 
         <form onSubmit={handleSubmit}>

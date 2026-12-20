@@ -173,10 +173,10 @@ export default function DashboardTab({
           <span className="card-value" style={{ fontSize: "1.35rem" }}>
             {analysis
               ? `${analysis.summary.zero_stock_count} sıfır / ${analysis.summary.low_stock_count ?? 0} azalan`
-              : "Excel bekliyor"}
+              : "Dosya bekliyor"}
           </span>
           <span className="card-hint">
-            {analysis ? analysis.filename : "Günlük Excel yüklemek için tıklayın"}
+            {analysis ? analysis.filename : "Günlük Excel / PDF yüklemek için tıklayın"}
           </span>
         </div>
 

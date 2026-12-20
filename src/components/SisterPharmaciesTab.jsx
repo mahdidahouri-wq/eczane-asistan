@@ -45,7 +45,7 @@ function getFreshnessInfo(isoStr) {
       bg: "var(--navy-soft)",
       color: "var(--text-muted)",
       border: "var(--border)",
-      relative: "Henüz Excel yüklenmedi",
+      relative: "Henüz dosya yüklenmedi",
     };
   }
   const normalized = isoStr.endsWith("Z") ? isoStr : `${isoStr}Z`;
@@ -659,7 +659,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
                   onChange={(e) => setPeriodDays(Number(e.target.value))}
                   aria-label="Satış raporu dönemi"
                   style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)" }}
-                  title="Yüklediğiniz Excel'de Sat.Adet sütunu varsa aylık ortalamaya çevirmek için kullanılır"
+                  title="Yüklediğiniz Excel / PDF dosyasında Sat.Adet sütunu varsa aylık ortalamaya çevirmek için kullanılır"
                 >
                   <option value={7}>7 Günlük Rapor</option>
                   <option value={30}>30 Günlük Rapor</option>
@@ -679,7 +679,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
                   disabled={isSyncing}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  {isSyncing ? "Paylaşılıyor..." : "Stok / Satış Paylaş (Excel)"}
+                  {isSyncing ? "Paylaşılıyor..." : "Stok / Satış Paylaş (Excel / PDF)"}
                 </button>
                 <button type="button" className="btn btn-outline" onClick={handleClearStock}>
                   Paylaşımı Sil
@@ -807,7 +807,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
               {!stockData || stockData.items.length === 0 ? (
                 <div className="alert alert-warning" style={{ marginBottom: 0 }}>
                   Henüz paylaşılan stok kaydı bulunmuyor veya aramanızla eşleşen ürün yok. Yukarıdaki{" "}
-                  <strong>&quot;Stok / Satış Paylaş (Excel)&quot;</strong> butonuyla güncel dosyanızı yükleyebilirsiniz.
+                  <strong>&quot;Stok / Satış Paylaş (Excel / PDF)&quot;</strong> butonuyla güncel dosyanızı yükleyebilirsiniz.
                 </div>
               ) : (
                 <div className="table-wrap">

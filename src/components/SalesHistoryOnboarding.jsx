@@ -11,7 +11,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!year1File) {
-      setError("Devam etmek için en az 1 yıllık tarihli ürün hareketi (satış) Excel dosyası seçmelisiniz.");
+      setError("Devam etmek için en az 1 yıllık tarihli ürün hareketi (satış) Excel / PDF dosyası seçmelisiniz.");
       return;
     }
     setError("");
@@ -41,7 +41,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
           <p className="upload-hint" style={{ margin: 0 }}>
             Merhaba <strong>{user?.pharmacy_name || "Eczane"}</strong>! Günlük analiz, mevsimsel analiz ve zam
             simülatörünün size özel çalışması için sisteme girmeden önce <strong>en az 1 yıllık tarihli ürün hareketi
-            (satış)</strong> Excel dosyanızı bir kez yüklemeniz gerekiyor. Sistem bu veriyi kalıcı olarak saklar ve
+            (satış)</strong> Excel / PDF dosyanızı bir kez yüklemeniz gerekiyor. Sistem bu veriyi kalıcı olarak saklar ve
             bir daha sormaz.
           </p>
         </div>
@@ -56,7 +56,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "4px", color: "#0f172a" }}>
-              1. Yıl Ürün Hareketi Excel Raporu <span style={{ color: "#b91c1c" }}>(Zorunlu)</span>
+              1. Yıl Ürün Hareketi Raporu (Excel / PDF) <span style={{ color: "#b91c1c" }}>(Zorunlu)</span>
             </div>
             <p className="upload-hint" style={{ margin: "0 0 10px 0" }}>
               Dosyada <strong>Tarih</strong>, <strong>Ürün Adı / Barkod</strong> ve <strong>Satış Miktarı (Adet)</strong> sütunları
@@ -83,7 +83,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "4px", color: "#0f172a" }}>
-              2. Yıl Ürün Hareketi Excel Raporu <span style={{ color: "#64748b", fontWeight: 500 }}>(Opsiyonel)</span>
+              2. Yıl Ürün Hareketi Raporu (Excel / PDF) <span style={{ color: "#64748b", fontWeight: 500 }}>(Opsiyonel)</span>
             </div>
             <p className="upload-hint" style={{ margin: "0 0 10px 0" }}>
               İki yıllık veri yüklerseniz yaz/kış mevsimsellik tahminleri daha da isabetli olur. İsterseniz daha sonra

@@ -19,7 +19,7 @@ export default function DutyPrepTab() {
 
   const handleAnalyze = async () => {
     if (!day1File) {
-      setError("Lütfen en azından 1. Gün (Nöbet Akşamı) satış Excel dosyasını seçin.");
+      setError("Lütfen en azından 1. Gün (Nöbet Akşamı) satış Excel / PDF dosyasını seçin.");
       return;
     }
     setError("");
@@ -156,7 +156,7 @@ export default function DutyPrepTab() {
               onClick={() => stockRef.current?.click()}
               disabled={isLoading}
             >
-              {stockFile ? `✓ ${stockFile.name}` : "Güncel Stok Excel Seç"}
+              {stockFile ? `✓ ${stockFile.name}` : "Güncel Stok Excel / PDF Seç"}
             </button>
           </div>
 

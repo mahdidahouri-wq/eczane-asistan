@@ -5,6 +5,7 @@ import {
   fetchLatestHikeSimulation,
   simulatePriceHike,
 } from "../api/stockApi";
+import AlternativeReturnPanel from "./AlternativeReturnPanel";
 
 function _itemExcludeKey(item) {
   const bc = (item.barcode || "").trim();
@@ -49,6 +50,24 @@ export default function PriceHikeTab() {
   const [defaultUnitCost, setDefaultUnitCost] = useState(120);
   const [strategy, setStrategy] = useState("profit");
   const [minMonthlySales, setMinMonthlySales] = useState(3);
+  const [activeSection, setActiveSection] = useState("simulation");
+  const [warehouseTermOption, setWarehouseTermOption] = useState(() => {
+    try { return localStorage.getItem("hike_warehouse_term_opt") || "0"; } catch { return "0"; }
+  });
+  const [warehouseTermDays, setWarehouseTermDays] = useState(() => {
+    try { return Number(localStorage.getItem("hike_warehouse_term_days") || "0") || 0; } catch { return 0; }
+  });
+  const [warehouseFeePct, setWarehouseFeePct] = useState(() => {
+    try { return Number(localStorage.getItem("hike_warehouse_fee_pct") || "0") || 0; } catch { return 0; }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("hike_warehouse_term_opt", warehouseTermOption);
+      localStorage.setItem("hike_warehouse_term_days", String(warehouseTermDays));
+      localStorage.setItem("hike_warehouse_fee_pct", String(warehouseFeePct));
+    } catch {}
+  }, [warehouseTermOption, warehouseTermDays, warehouseFeePct]);
 
   const [lastFile, setLastFile] = useState(null);
   const [excludedItems, setExcludedItems] = useState([]);
@@ -168,7 +187,7 @@ export default function PriceHikeTab() {
     } else {
       const freed = Number(item.allocated_budget || 0);
       setError(
-        `${item.product_name} listeden çıkarıldı (${formatTl(freed)} serbest kaldı). Bu tutarın sıradaki ürünlere otomatik dağıtılması için Excel dosyasını bir kez daha seçin.`
+        `${item.product_name} listeden çıkarıldı (${formatTl(freed)} serbest kaldı). Bu tutarın sıradaki ürünlere otomatik dağıtılması için Excel / PDF dosyasını bir kez daha seçin.`
       );
     }
   };
@@ -261,6 +280,87 @@ export default function PriceHikeTab() {
         </div>
       )}
 
+      <div
+        role="tablist"
+        aria-label="Zam Modülü Bölümleri"
+        style={{
+          display: "flex",
+          gap: "8px",
+          flexWrap: "wrap",
+          marginBottom: "14px",
+        }}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === "simulation"}
+          onClick={() => setActiveSection("simulation")}
+          style={{
+            padding: "9px 16px",
+            borderRadius: "10px",
+            border: `1.5px solid ${activeSection === "simulation" ? "var(--navy)" : "var(--border)"}`,
+            background: activeSection === "simulation" ? "var(--navy)" : "var(--white)",
+            color: activeSection === "simulation" ? "#ffffff" : "var(--text)",
+            fontWeight: 700,
+            fontSize: "0.9rem",
+            cursor: "pointer",
+          }}
+        >
+          Zam Simülasyonu
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === "comparison"}
+          onClick={() => setActiveSection("comparison")}
+          style={{
+            padding: "9px 16px",
+            borderRadius: "10px",
+            border: `1.5px solid ${activeSection === "comparison" ? "var(--navy)" : "var(--border)"}`,
+            background: activeSection === "comparison" ? "var(--navy)" : "var(--white)",
+            color: activeSection === "comparison" ? "#ffffff" : "var(--text)",
+            fontWeight: 700,
+            fontSize: "0.9rem",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <span>Alternatif Getiri Kıyaslaması</span>
+          {warehouseTermDays > 0 && (
+            <span
+              style={{
+                fontSize: "0.72rem",
+                padding: "2px 7px",
+                borderRadius: "999px",
+                background: activeSection === "comparison" ? "rgba(255,255,255,0.22)" : "var(--navy-soft)",
+                color: activeSection === "comparison" ? "#ffffff" : "var(--navy)",
+                fontWeight: 600,
+              }}
+            >
+              {warehouseTermDays}g vade
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeSection === "comparison" ? (
+        <AlternativeReturnPanel
+          summary={summary}
+          budgetTl={budgetTl}
+          expectedHikePct={expectedHikePct}
+          maxStockDays={maxStockDays}
+          warehouseTermOption={warehouseTermOption}
+          setWarehouseTermOption={setWarehouseTermOption}
+          warehouseTermDays={warehouseTermDays}
+          setWarehouseTermDays={setWarehouseTermDays}
+          warehouseFeePct={warehouseFeePct}
+          setWarehouseFeePct={setWarehouseFeePct}
+          onBack={() => setActiveSection("simulation")}
+        />
+      ) : (
+      <>
       <section className="panel" aria-label="Simülasyon Parametreleri ve Dosya Yükleme">
         <h2 className="table-title" style={{ marginBottom: "6px" }}>
           İlaç Zammı (Kur Güncellemesi) Öncesi Akıllı Stok Simülatörü
@@ -363,9 +463,62 @@ export default function PriceHikeTab() {
               value={defaultUnitCost}
               onChange={(e) => setDefaultUnitCost(Number(e.target.value))}
               disabled={isLoading}
-              title="Excel dosyasında Alış Fiyatı sütunu yoksa kullanılır"
+              title="Excel / PDF dosyasında Alış Fiyatı sütunu yoksa kullanılır"
             />
           </div>
+
+          <div className="control-group">
+            <label htmlFor="hike-warehouse-term">Depo Alım Anlaşması</label>
+            <select
+              id="hike-warehouse-term"
+              value={warehouseTermOption}
+              onChange={(e) => {
+                const val = e.target.value;
+                setWarehouseTermOption(val);
+                if (val !== "custom") setWarehouseTermDays(Number(val));
+              }}
+              disabled={isLoading}
+            >
+              <option value="0">Peşin / Nakit (0 gün)</option>
+              <option value="30">1 Aylık Vade (30 gün)</option>
+              <option value="60">2 Aylık Vade (60 gün)</option>
+              <option value="90">3 Aylık Vade (90 gün)</option>
+              <option value="120">4 Aylık Vade (120 gün)</option>
+              <option value="custom">Özel Vade (Gün gir)</option>
+            </select>
+          </div>
+
+          {warehouseTermOption === "custom" && (
+            <div className="control-group">
+              <label htmlFor="hike-warehouse-custom-days">Özel Vade (Gün)</label>
+              <input
+                id="hike-warehouse-custom-days"
+                type="number"
+                min="0"
+                max="365"
+                value={warehouseTermDays}
+                onChange={(e) => setWarehouseTermDays(Math.max(0, Number(e.target.value) || 0))}
+                disabled={isLoading}
+              />
+            </div>
+          )}
+
+          {warehouseTermDays > 0 && (
+            <div className="control-group">
+              <label htmlFor="hike-warehouse-fee">Depo Vade Farkı (%)</label>
+              <input
+                id="hike-warehouse-fee"
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                value={warehouseFeePct}
+                onChange={(e) => setWarehouseFeePct(Math.max(0, Number(e.target.value) || 0))}
+                disabled={isLoading}
+                title="Depo vadeli alım için ek vade farkı / maliyet yüzdesi"
+              />
+            </div>
+          )}
         </div>
 
         <div
@@ -400,10 +553,10 @@ export default function PriceHikeTab() {
           />
 
           <h2 className="upload-title">
-            {isLoading ? "Simülasyon Hesaplanıyor..." : "Satış Raporu Excel Dosyasını Yükleyin"}
+            {isLoading ? "Simülasyon Hesaplanıyor..." : "Satış Raporu Excel / PDF Dosyasını Yükleyin"}
           </h2>
           <p className="upload-subtitle">
-            Excel&apos;de Alış/Birim Fiyat sütunu varsa otomatik kullanılır; yoksa yukarıdaki varsayılan maliyet baz alınır.
+            Excel / PDF dosyasında Alış/Birim Fiyat sütunu varsa otomatik kullanılır; yoksa yukarıdaki varsayılan maliyet baz alınır.
           </p>
 
           <button
@@ -415,7 +568,7 @@ export default function PriceHikeTab() {
               inputRef.current?.click();
             }}
           >
-            {isLoading ? "Hesaplanıyor..." : "Satış Excel'i Seç ve Simüle Et"}
+            {isLoading ? "Hesaplanıyor..." : "Excel / PDF Seç ve Simüle Et"}
           </button>
         </div>
       </section>
@@ -600,6 +753,8 @@ export default function PriceHikeTab() {
             </table>
           </div>
         </section>
+      )}
+      </>
       )}
     </div>
   );

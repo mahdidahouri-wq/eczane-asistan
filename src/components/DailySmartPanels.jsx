@@ -73,7 +73,7 @@ export default function DailySmartPanels({
           {openSuggestions && (
             <div style={{ marginTop: "14px" }}>
               <p className="card-hint" style={{ marginTop: 0, marginBottom: "10px" }}>
-                Tekrarlanan Excel kontrollerinde sık sık biten veya azalan ürünler için önerilen minimum stok eşikleri.
+                Tekrarlanan Excel / PDF kontrollerinde sık sık biten veya azalan ürünler için önerilen minimum stok eşikleri.
               </p>
               <div className="table-wrap">
                 <table>

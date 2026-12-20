@@ -43,7 +43,7 @@ export default function FileUpload({ isLoading, onFileSelected }) {
           inputRef.current?.click();
         }
       }}
-      aria-label="Excel stok dosyası yükleme alanı"
+      aria-label="Excel / PDF stok dosyası yükleme alanı"
     >
       <input
         ref={inputRef}
@@ -66,7 +66,7 @@ export default function FileUpload({ isLoading, onFileSelected }) {
       </div>
 
       <h2 className="upload-title">
-        {isLoading ? "Stok Dosyası Analiz Ediliyor..." : "Bilge Eczanem Excel Dosyasını Yükleyin"}
+        {isLoading ? "Stok Dosyası Analiz Ediliyor..." : "Bilge Eczanem Excel / PDF Dosyasını Yükleyin"}
       </h2>
       <p className="upload-subtitle">
         Günlük stok listenizi (.xlsx, .xls veya .pdf) buraya sürükleyip bırakın ya da cihazınızdan seçin.
@@ -81,7 +81,7 @@ export default function FileUpload({ isLoading, onFileSelected }) {
           inputRef.current?.click();
         }}
       >
-        {isLoading ? "İşleniyor..." : "Excel Dosyası Seç"}
+        {isLoading ? "İşleniyor..." : "Excel / PDF Dosyası Seç"}
       </button>
     </div>
   );

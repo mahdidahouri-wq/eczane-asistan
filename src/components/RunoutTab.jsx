@@ -19,7 +19,7 @@ export default function RunoutTab() {
 
   const handleAnalyze = async () => {
     if (!stockFile || !salesFile) {
-      setError("Lütfen hem Güncel Stok Excel'ini hem de Satış Raporu Excel'ini seçin.");
+      setError("Lütfen hem Güncel Stok hem de Satış Raporu (Excel / PDF) dosyasını seçin.");
       return;
     }
     setError("");
@@ -106,7 +106,7 @@ export default function RunoutTab() {
 
         <div className="sales-controls" style={{ marginBottom: "18px" }}>
           <div className="control-group">
-            <label>1. Güncel Stok Excel&apos;i</label>
+            <label>1. Güncel Stok (Excel / PDF)</label>
             <input
               ref={stockRef}
               type="file"
@@ -120,12 +120,12 @@ export default function RunoutTab() {
               onClick={() => stockRef.current?.click()}
               disabled={isLoading}
             >
-              {stockFile ? `✓ ${stockFile.name}` : "Güncel Stok Excel Seç"}
+              {stockFile ? `✓ ${stockFile.name}` : "Güncel Stok Excel / PDF Seç"}
             </button>
           </div>
 
           <div className="control-group">
-            <label>2. Satış Raporu Excel&apos;i</label>
+            <label>2. Satış Raporu (Excel / PDF)</label>
             <input
               ref={salesRef}
               type="file"
@@ -139,7 +139,7 @@ export default function RunoutTab() {
               onClick={() => salesRef.current?.click()}
               disabled={isLoading}
             >
-              {salesFile ? `✓ ${salesFile.name}` : "Satış Raporu Excel Seç"}
+              {salesFile ? `✓ ${salesFile.name}` : "Satış Raporu Excel / PDF Seç"}
             </button>
           </div>
 

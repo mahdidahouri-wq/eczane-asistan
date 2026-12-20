@@ -225,7 +225,7 @@ export default function SalesAnalysisTab() {
           <h2 className="upload-title">
             {isLoading
               ? "Satış Raporu Analiz Ediliyor..."
-              : "Haftalık veya Aylık Satış Excel Dosyasını Yükleyin"}
+              : "Haftalık veya Aylık Satış Excel / PDF Dosyasını Yükleyin"}
           </h2>
           <p className="upload-subtitle">
             Bilge Eczanem satış hareketi dosyanızı (.xlsx, .xls veya .pdf) sürükleyip bırakın ya da seçin.
@@ -240,7 +240,7 @@ export default function SalesAnalysisTab() {
               inputRef.current?.click();
             }}
           >
-            {isLoading ? "Analiz Ediliyor..." : "Satış Excel Dosyası Seç"}
+            {isLoading ? "Analiz Ediliyor..." : "Excel / PDF Dosyası Seç"}
           </button>
         </div>
       </section>
