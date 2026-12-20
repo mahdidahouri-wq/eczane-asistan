@@ -108,7 +108,7 @@ export default function DutyPrepTab() {
             <input
               ref={day1Ref}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               style={{ display: "none" }}
               onChange={(e) => setDay1File(e.target.files?.[0] || null)}
             />
@@ -127,7 +127,7 @@ export default function DutyPrepTab() {
             <input
               ref={day2Ref}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               style={{ display: "none" }}
               onChange={(e) => setDay2File(e.target.files?.[0] || null)}
             />
@@ -146,7 +146,7 @@ export default function DutyPrepTab() {
             <input
               ref={stockRef}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               style={{ display: "none" }}
               onChange={(e) => setStockFile(e.target.files?.[0] || null)}
             />

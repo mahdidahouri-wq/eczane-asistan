@@ -57,7 +57,7 @@ export default function SalesUploadPanel({ isMerging, salesSummary, onSalesSelec
           <input
             ref={inputRef}
             type="file"
-            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            accept=".xlsx,.xls,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/pdf"
             style={{ display: "none" }}
             onChange={handleFileChange}
           />

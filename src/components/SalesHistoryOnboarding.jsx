@@ -64,7 +64,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             </p>
             <input
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               onChange={(e) => setYear1File(e.target.files?.[0] || null)}
             />
             {year1File && (
@@ -91,7 +91,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             </p>
             <input
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               onChange={(e) => setYear2File(e.target.files?.[0] || null)}
             />
             {year2File && (

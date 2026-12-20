@@ -669,7 +669,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".xlsx,.xls,.pdf"
                   onChange={handleSyncFile}
                   style={{ display: "none" }}
                 />

@@ -222,7 +222,7 @@ export default function AnnualHistoryTab({ onStatusChange }) {
           </span>
           <input
             type="file"
-            accept=".xlsx,.xls"
+            accept=".xlsx,.xls,.pdf"
             onChange={(e) => setExtraFile(e.target.files?.[0] || null)}
           />
           <button type="submit" className="btn btn-primary" disabled={!extraFile || isUpdating}>

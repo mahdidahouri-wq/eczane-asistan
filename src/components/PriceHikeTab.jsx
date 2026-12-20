@@ -391,7 +391,7 @@ export default function PriceHikeTab() {
           <input
             ref={inputRef}
             type="file"
-            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            accept=".xlsx,.xls,.pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/pdf"
             style={{ display: "none" }}
             onChange={(e) => {
               if (e.target.files?.[0]) handleFile(e.target.files[0]);

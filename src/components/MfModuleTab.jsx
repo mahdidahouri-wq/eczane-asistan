@@ -155,7 +155,7 @@ export default function MfModuleTab() {
                   ref={fileInputRef}
                   id="mf-excel-file"
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".xlsx,.xls,.pdf"
                   disabled={isLoading}
                   onChange={(e) => setExcelFile(e.target.files?.[0] || null)}
                   style={{

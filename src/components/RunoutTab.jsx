@@ -110,7 +110,7 @@ export default function RunoutTab() {
             <input
               ref={stockRef}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               style={{ display: "none" }}
               onChange={(e) => setStockFile(e.target.files?.[0] || null)}
             />
@@ -129,7 +129,7 @@ export default function RunoutTab() {
             <input
               ref={salesRef}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               style={{ display: "none" }}
               onChange={(e) => setSalesFile(e.target.files?.[0] || null)}
             />

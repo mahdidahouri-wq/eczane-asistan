@@ -70,17 +70,8 @@ def _extract_stock_snapshot_from_excel(file_bytes: bytes, filename: str, period_
     if not file_bytes:
         raise ExcelProcessingError("Yüklenen dosya boş görünüyor.")
     lower_name = filename.lower()
-    if lower_name.endswith(".xlsx"):
-        engine = "openpyxl"
-    elif lower_name.endswith(".xls"):
-        engine = "xlrd"
-    else:
-        raise ExcelProcessingError("Desteklenmeyen dosya formatı. Lütfen .xlsx veya .xls dosyası yükleyin.")
-
-    try:
-        raw_df = pd.read_excel(io.BytesIO(file_bytes), sheet_name=0, header=None, engine=engine)
-    except Exception as exc:
-        raise ExcelProcessingError("Excel dosyası okunamadı.") from exc
+    from app.services.spreadsheet_reader import read_table_file
+    raw_df = read_table_file(file_bytes, filename)
 
     if raw_df.empty:
         raise ExcelProcessingError("Excel dosyasında veri bulunamadı.")

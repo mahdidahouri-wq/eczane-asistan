@@ -83,20 +83,8 @@ def _parse_sales_rows(file_bytes: bytes, filename: str):
     if not file_bytes:
         raise ExcelProcessingError("Yüklenen satış raporu boş görünüyor.")
 
-    lower_name = filename.lower()
-    if lower_name.endswith(".xlsx"):
-        engine = "openpyxl"
-    elif lower_name.endswith(".xls"):
-        engine = "xlrd"
-    else:
-        raise ExcelProcessingError("Desteklenmeyen dosya formatı. Lütfen .xlsx veya .xls dosyası yükleyin.")
-
-    try:
-        raw_df = pd.read_excel(io.BytesIO(file_bytes), sheet_name=0, header=None, engine=engine)
-    except Exception as exc:
-        raise ExcelProcessingError(
-            "Satış Excel dosyası okunamadı. Dosyanın bozuk veya şifreli olmadığından emin olun."
-        ) from exc
+    from app.services.spreadsheet_reader import read_table_file
+    raw_df = read_table_file(file_bytes, filename)
 
     if raw_df.empty:
         raise ExcelProcessingError("Satış Excel dosyasında veri bulunamadı.")

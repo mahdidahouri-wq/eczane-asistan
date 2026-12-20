@@ -78,17 +78,8 @@ def _parse_single_season(file_bytes: bytes, filename: str, season_months: float 
         raise ExcelProcessingError(f"'{filename}' dosyası boş görünüyor.")
 
     lower_name = filename.lower()
-    if lower_name.endswith(".xlsx"):
-        engine = "openpyxl"
-    elif lower_name.endswith(".xls"):
-        engine = "xlrd"
-    else:
-        raise ExcelProcessingError(f"'{filename}' desteklenmiyor. Lütfen .xlsx veya .xls yükleyin.")
-
-    try:
-        raw_df = pd.read_excel(io.BytesIO(file_bytes), sheet_name=0, header=None, engine=engine)
-    except Exception as exc:
-        raise ExcelProcessingError(f"'{filename}' Excel dosyası okunamadı.") from exc
+    from app.services.spreadsheet_reader import read_table_file
+    raw_df = read_table_file(file_bytes, filename)
 
     if raw_df.empty:
         raise ExcelProcessingError(f"'{filename}' dosyasında veri bulunamadı.")
