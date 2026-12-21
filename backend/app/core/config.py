@@ -9,7 +9,7 @@ class Settings:
     APP_VERSION: str = "1.2.1"
     API_PREFIX: str = "/api"
 
-    MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "15"))
+    MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
     ALLOWED_EXTENSIONS: tuple = (".xlsx", ".xls", ".pdf")
 
     CORS_ORIGINS: List[str] = os.getenv(
