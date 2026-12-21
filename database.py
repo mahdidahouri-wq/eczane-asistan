@@ -1,0 +1,1776 @@
+import math
+import secrets
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+from app.core.config import settings
+
+
+def init_db() -> None:
+    """Üyelik ve çoklu eczane tablolarını oluşturur (SQLite)."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacies (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                gln_number TEXT,
+                plan TEXT NOT NULL DEFAULT 'trial',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                trial_ends_at TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        if not _is_postgres():
+            # Eski SQLite veritabanı varsa trial_ends_at sütununu güvenle ekle
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacies)").fetchall()]
+            if "trial_ends_at" not in cols:
+                conn.execute("ALTER TABLE pharmacies ADD COLUMN trial_ends_at TEXT")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                pharmacy_id TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'pharmacist',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sister_groups (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                invite_code TEXT NOT NULL UNIQUE,
+                created_by_pharmacy_id TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sister_group_members (
+                group_id TEXT NOT NULL,
+                pharmacy_id TEXT NOT NULL,
+                joined_at TEXT NOT NULL,
+                PRIMARY KEY (group_id, pharmacy_id),
+                FOREIGN KEY (group_id) REFERENCES sister_groups(id),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        # Eski tek-gruplu SQLite tablosu varsa UNIQUE(pharmacy_id) kısıtını güvenle kaldır
+        table_sql_row = None if _is_postgres() else conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='sister_group_members'"
+        ).fetchone()
+        if table_sql_row and "UNIQUE" in (table_sql_row[0] or "").upper():
+            conn.execute("ALTER TABLE sister_group_members RENAME TO sister_group_members_old")
+            conn.execute(
+                """
+                CREATE TABLE sister_group_members (
+                    group_id TEXT NOT NULL,
+                    pharmacy_id TEXT NOT NULL,
+                    joined_at TEXT NOT NULL,
+                    PRIMARY KEY (group_id, pharmacy_id),
+                    FOREIGN KEY (group_id) REFERENCES sister_groups(id),
+                    FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO sister_group_members (group_id, pharmacy_id, joined_at)
+                SELECT group_id, pharmacy_id, joined_at FROM sister_group_members_old
+                """
+            )
+            conn.execute("DROP TABLE sister_group_members_old")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_stock_snapshot (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                stock REAL NOT NULL,
+                monthly_avg_sales REAL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        if not _is_postgres():
+            snap_cols = [r[1] for r in conn.execute("PRAGMA table_info(pharmacy_stock_snapshot)").fetchall()]
+            if "monthly_avg_sales" not in snap_cols:
+                conn.execute("ALTER TABLE pharmacy_stock_snapshot ADD COLUMN monthly_avg_sales REAL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_ignored_products (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_hike_simulations (
+                pharmacy_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_seasonal_analysis (
+                pharmacy_id TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_stock_history (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                zero_hit_count INTEGER NOT NULL DEFAULT 0,
+                low_hit_count INTEGER NOT NULL DEFAULT 0,
+                total_seen_count INTEGER NOT NULL DEFAULT 0,
+                last_stock REAL NOT NULL DEFAULT 0,
+                last_seen_at TEXT NOT NULL,
+                custom_min_threshold INTEGER,
+                dismissed_at TEXT,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS product_catalog (
+                barcode TEXT PRIMARY KEY,
+                product_name TEXT NOT NULL,
+                normalized_name TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_product_catalog_norm_name ON product_catalog(normalized_name)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_monthly_sales (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                year_month TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                season TEXT NOT NULL,
+                qty_sold REAL NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key, year_month),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_monthly_sales_pharmacy_ym ON pharmacy_monthly_sales(pharmacy_id, year_month)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_sales_history_meta (
+                pharmacy_id TEXT PRIMARY KEY,
+                min_date TEXT NOT NULL,
+                max_date TEXT NOT NULL,
+                covered_days INTEGER NOT NULL,
+                months_count INTEGER NOT NULL,
+                unique_products INTEGER NOT NULL,
+                total_units REAL NOT NULL,
+                has_second_year INTEGER NOT NULL DEFAULT 0,
+                last_filename TEXT,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.commit()
+
+
+def _is_postgres() -> bool:
+    url = (settings.DATABASE_URL or "").strip().lower()
+    return url.startswith("postgres://") or url.startswith("postgresql://")
+
+
+class _PgConnWrapper:
+    """psycopg2 bağlantısını sqlite3.Connection arayüzüne uyarlar (? -> %s, RealDictCursor)."""
+
+    def __init__(self, raw_conn, real_dict_cursor_cls):
+        self._conn = raw_conn
+        self._cursor_cls = real_dict_cursor_cls
+
+    def execute(self, sql: str, params=()):
+        pg_sql = sql.replace("?", "%s")
+        cur = self._conn.cursor(cursor_factory=self._cursor_cls)
+        cur.execute(pg_sql, params or ())
+        return cur
+
+    def executemany(self, sql: str, seq_of_params):
+        pg_sql = sql.replace("?", "%s")
+        cur = self._conn.cursor(cursor_factory=self._cursor_cls)
+        cur.executemany(pg_sql, seq_of_params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
+@contextmanager
+def get_connection():
+    if _is_postgres():
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
+
+        dsn = settings.DATABASE_URL.strip()
+        if dsn.startswith("postgres://"):
+            dsn = "postgresql://" + dsn[len("postgres://") :]
+        raw_conn = psycopg2.connect(dsn)
+        wrapped = _PgConnWrapper(raw_conn, RealDictCursor)
+        try:
+            yield wrapped
+        finally:
+            wrapped.close()
+    else:
+        conn = sqlite3.connect(settings.SQLITE_PATH, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+
+def calc_trial_days_left(plan: str, trial_ends_at: Optional[str], role: str) -> Optional[int]:
+    """Deneme planındaki hesap için kalan gün sayısını döndürür (0 veya negatifse dolmuş)."""
+    if role == "admin" or plan != "trial" or not trial_ends_at:
+        return None
+    try:
+        ends = datetime.fromisoformat(trial_ends_at)
+        delta_sec = (ends - datetime.utcnow()).total_seconds()
+        if delta_sec <= 0:
+            return 0
+        return max(1, math.ceil(delta_sec / 86400))
+    except ValueError:
+        return None
+
+
+def is_trial_expired(plan: str, trial_ends_at: Optional[str], role: str) -> bool:
+    """Deneme süresinin dolup dolmadığını kontrol eder."""
+    if role == "admin" or plan != "trial" or not trial_ends_at:
+        return False
+    try:
+        return datetime.utcnow() > datetime.fromisoformat(trial_ends_at)
+    except ValueError:
+        return False
+
+
+def create_pharmacy_and_user(
+    pharmacy_name: str,
+    full_name: str,
+    email: str,
+    password_hash: str,
+    gln_number: Optional[str] = None,
+) -> dict:
+    """Yeni eczane hesabı oluşturur. İlk kayıt 'admin' (pro), sonrakiler 14 günlük 'trial' olur."""
+    pharmacy_id = str(uuid.uuid4())
+    user_id = str(uuid.uuid4())
+    now_dt = datetime.utcnow()
+    now = now_dt.isoformat()
+    norm_email = email.strip().lower()
+
+    with get_connection() as conn:
+        existing = conn.execute("SELECT id FROM users WHERE email = ?", (norm_email,)).fetchone()
+        if existing:
+            raise ValueError("Bu e-posta adresiyle kayıtlı bir hesap zaten mevcut.")
+
+        if settings.ADMIN_EMAIL:
+            # Sabit yönetici modu aktif: kayıt olan herkes normal eczane + 14 gün deneme olur
+            role = "pharmacist"
+            plan = "trial"
+            trial_ends_at = (now_dt + timedelta(days=settings.TRIAL_DAYS)).isoformat()
+        else:
+            user_count = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
+            if user_count == 0:
+                role = "admin"
+                plan = "pro"
+                trial_ends_at = None
+            else:
+                role = "pharmacist"
+                plan = "trial"
+                trial_ends_at = (now_dt + timedelta(days=settings.TRIAL_DAYS)).isoformat()
+
+        conn.execute(
+            """
+            INSERT INTO pharmacies (id, name, gln_number, plan, is_active, trial_ends_at, created_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                pharmacy_id,
+                pharmacy_name.strip(),
+                gln_number.strip() if gln_number else None,
+                plan,
+                trial_ends_at,
+                now,
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO users (id, pharmacy_id, full_name, email, password_hash, role, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (user_id, pharmacy_id, full_name.strip(), norm_email, password_hash, role, now),
+        )
+        conn.commit()
+
+    return {
+        "id": user_id,
+        "pharmacy_id": pharmacy_id,
+        "pharmacy_name": pharmacy_name.strip(),
+        "full_name": full_name.strip(),
+        "email": norm_email,
+        "role": role,
+        "plan": plan,
+        "trial_days_left": calc_trial_days_left(plan, trial_ends_at, role),
+    }
+
+
+def get_user_by_email(email: str) -> Optional[dict]:
+    norm_email = email.strip().lower()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT u.id, u.pharmacy_id, u.full_name, u.email, u.password_hash, u.role, u.is_active,
+                   p.name AS pharmacy_name, p.plan, p.trial_ends_at, p.is_active AS pharmacy_active
+            FROM users u
+            JOIN pharmacies p ON u.pharmacy_id = p.id
+            WHERE u.email = ?
+            """,
+            (norm_email,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_user_by_id(user_id: str) -> Optional[dict]:
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT u.id, u.pharmacy_id, u.full_name, u.email, u.role, u.is_active,
+                   p.name AS pharmacy_name, p.gln_number, p.plan, p.trial_ends_at
+            FROM users u
+            JOIN pharmacies p ON u.pharmacy_id = p.id
+            WHERE u.id = ? AND u.is_active = 1 AND p.is_active = 1
+            """,
+            (user_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_all_pharmacies() -> List[dict]:
+    """Yönetici paneli için tüm üye eczaneleri ve kalan deneme günlerini listeler."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name, p.gln_number, p.plan,
+                   p.is_active, p.trial_ends_at, p.created_at,
+                   u.full_name, u.email, u.role
+            FROM pharmacies p
+            JOIN users u ON u.pharmacy_id = p.id
+            ORDER BY p.created_at DESC
+            """
+        ).fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        item["trial_days_left"] = calc_trial_days_left(
+            item["plan"], item.get("trial_ends_at"), item["role"]
+        )
+        result.append(item)
+    return result
+
+
+def update_pharmacy_account(
+    pharmacy_id: str,
+    is_active: Optional[bool] = None,
+    plan: Optional[str] = None,
+    extend_trial_days: Optional[int] = None,
+) -> Optional[dict]:
+    """Bir eczanenin aktiflik durumunu, planını veya deneme süresini günceller."""
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id, plan, trial_ends_at FROM pharmacies WHERE id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if not existing:
+            return None
+
+        if is_active is not None:
+            val = 1 if is_active else 0
+            conn.execute("UPDATE pharmacies SET is_active = ? WHERE id = ?", (val, pharmacy_id))
+            conn.execute("UPDATE users SET is_active = ? WHERE pharmacy_id = ?", (val, pharmacy_id))
+
+        if plan is not None:
+            conn.execute("UPDATE pharmacies SET plan = ? WHERE id = ?", (plan, pharmacy_id))
+
+        if extend_trial_days is not None and extend_trial_days > 0:
+            new_end = (datetime.utcnow() + timedelta(days=extend_trial_days)).isoformat()
+            conn.execute(
+                "UPDATE pharmacies SET plan = 'trial', is_active = 1, trial_ends_at = ? WHERE id = ?",
+                (new_end, pharmacy_id),
+            )
+            conn.execute("UPDATE users SET is_active = 1 WHERE pharmacy_id = ?", (pharmacy_id,))
+
+        conn.commit()
+
+        row = conn.execute(
+            """
+            SELECT p.id AS pharmacy_id, p.name AS pharmacy_name, p.gln_number, p.plan,
+                   p.is_active, p.trial_ends_at, p.created_at,
+                   u.full_name, u.email, u.role
+            FROM pharmacies p
+            JOIN users u ON u.pharmacy_id = p.id
+            WHERE p.id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return None
+    item = dict(row)
+    item["trial_days_left"] = calc_trial_days_left(
+        item["plan"], item.get("trial_ends_at"), item["role"]
+    )
+    return item
+
+
+
+def _generate_invite_code() -> str:
+    chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "KRD-" + "".join(secrets.choice(chars) for _ in range(4))
+
+
+def list_sister_groups(pharmacy_id: str) -> List[dict]:
+    """Eczanenin üye olduğu tüm kardeş eczane gruplarını ve üye stok özetlerini döndürür."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT g.id, g.name, g.invite_code, g.created_by_pharmacy_id, g.created_at
+            FROM sister_group_members m
+            JOIN sister_groups g ON g.id = m.group_id
+            WHERE m.pharmacy_id = ?
+            ORDER BY g.created_at ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+        groups = []
+        for row in rows:
+            members = conn.execute(
+                """
+                SELECT p.id AS pharmacy_id,
+                       p.name AS pharmacy_name,
+                       m.joined_at,
+                       COUNT(s.item_key) AS shared_items_count,
+                       SUM(CASE WHEN s.monthly_avg_sales IS NOT NULL THEN 1 ELSE 0 END) AS sales_items_count,
+                       MAX(s.updated_at) AS last_synced_at
+                FROM sister_group_members m
+                JOIN pharmacies p ON p.id = m.pharmacy_id
+                LEFT JOIN pharmacy_stock_snapshot s ON s.pharmacy_id = p.id
+                WHERE m.group_id = ?
+                GROUP BY p.id, p.name, m.joined_at
+                ORDER BY p.name ASC
+                """,
+                (row["id"],),
+            ).fetchall()
+            groups.append(
+                {
+                    "group_id": row["id"],
+                    "name": row["name"],
+                    "invite_code": row["invite_code"],
+                    "created_at": row["created_at"],
+                    "members": [dict(m) for m in members],
+                }
+            )
+    return groups
+
+
+def get_sister_group_info(pharmacy_id: str, group_id: Optional[str] = None) -> Optional[dict]:
+    groups = list_sister_groups(pharmacy_id)
+    if not groups:
+        return None
+    if group_id:
+        for g in groups:
+            if g["group_id"] == group_id:
+                return g
+        return None
+    return groups[0]
+
+
+def create_sister_group(pharmacy_id: str, name: str) -> dict:
+    """Yeni bir kapalı kardeş eczane grubu oluşturur (aynı eczane birden fazla grup kurabilir)."""
+    group_id = str(uuid.uuid4())
+    now = datetime.utcnow().isoformat()
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Grup adı boş olamaz.")
+
+    with get_connection() as conn:
+        invite_code = _generate_invite_code()
+        for _ in range(10):
+            collision = conn.execute(
+                "SELECT id FROM sister_groups WHERE invite_code = ?", (invite_code,)
+            ).fetchone()
+            if not collision:
+                break
+            invite_code = _generate_invite_code()
+
+        conn.execute(
+            """
+            INSERT INTO sister_groups (id, name, invite_code, created_by_pharmacy_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (group_id, clean_name, invite_code, pharmacy_id, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO sister_group_members (group_id, pharmacy_id, joined_at)
+            VALUES (?, ?, ?)
+            """,
+            (group_id, pharmacy_id, now),
+        )
+        conn.commit()
+
+    return get_sister_group_info(pharmacy_id, group_id)
+
+
+def join_sister_group(pharmacy_id: str, invite_code: str) -> dict:
+    """Davet koduyla bir kardeş eczane grubuna katılır (birden fazla gruba katılma destekli)."""
+    code = invite_code.strip().upper()
+    if not code:
+        raise ValueError("Lütfen geçerli bir davet kodu girin.")
+
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        group = conn.execute(
+            "SELECT id FROM sister_groups WHERE invite_code = ?", (code,)
+        ).fetchone()
+        if not group:
+            raise ValueError("Bu davet koduna ait bir kardeş eczane grubu bulunamadı.")
+
+        already = conn.execute(
+            "SELECT 1 FROM sister_group_members WHERE group_id = ? AND pharmacy_id = ?",
+            (group["id"], pharmacy_id),
+        ).fetchone()
+        if already:
+            raise ValueError("Bu kardeş eczane grubuna zaten üyesiniz.")
+
+        conn.execute(
+            """
+            INSERT INTO sister_group_members (group_id, pharmacy_id, joined_at)
+            VALUES (?, ?, ?)
+            """,
+            (group["id"], pharmacy_id, now),
+        )
+        conn.commit()
+
+    return get_sister_group_info(pharmacy_id, group["id"])
+
+
+def leave_sister_group(pharmacy_id: str, group_id: Optional[str] = None) -> bool:
+    """Belirtilen gruptan (veya group_id yoksa ilk gruptan) çıkar; son üye çıkarsa grubu siler."""
+    with get_connection() as conn:
+        if group_id:
+            row = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? AND group_id = ?",
+                (pharmacy_id, group_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? LIMIT 1",
+                (pharmacy_id,),
+            ).fetchone()
+        if not row:
+            return False
+
+        target_group_id = row["group_id"]
+        conn.execute(
+            "DELETE FROM sister_group_members WHERE pharmacy_id = ? AND group_id = ?",
+            (pharmacy_id, target_group_id),
+        )
+        remaining = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM sister_group_members WHERE group_id = ?",
+            (target_group_id,),
+        ).fetchone()["cnt"]
+        if remaining == 0:
+            conn.execute("DELETE FROM sister_groups WHERE id = ?", (target_group_id,))
+        conn.commit()
+    return True
+
+
+def replace_pharmacy_stock_snapshot(pharmacy_id: str, items: List[dict]) -> dict:
+    """Eczanenin paylaştığı stok + varsa aylık ortalama çıkış anlık görüntüsünü günceller."""
+    now = datetime.utcnow().isoformat()
+    deduped = {}
+    sales_count = 0
+    for item in items:
+        barcode = str(item.get("barcode") or "-").strip() or "-"
+        product_name = str(item.get("product_name") or "").strip()
+        stock = float(item.get("stock") or 0.0)
+        monthly_sales = item.get("monthly_avg_sales")
+        monthly_val = round(float(monthly_sales), 2) if monthly_sales is not None else None
+        if not product_name:
+            continue
+        if monthly_val is not None:
+            sales_count += 1
+        norm_name = product_name.casefold()
+        key = f"b:{barcode.lower()}" if barcode != "-" else f"n:{norm_name}"
+        if key in deduped:
+            prev = deduped[key]
+            prev_sales = prev[5]
+            if prev_sales is not None and monthly_val is not None:
+                monthly_val = round(prev_sales + monthly_val, 2)
+            elif prev_sales is not None and monthly_val is None:
+                monthly_val = prev_sales
+        deduped[key] = (pharmacy_id, key, barcode, product_name, stock, monthly_val, now)
+
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?", (pharmacy_id,))
+        if deduped:
+            conn.executemany(
+                """
+                INSERT INTO pharmacy_stock_snapshot
+                    (pharmacy_id, item_key, barcode, product_name, stock, monthly_avg_sales, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                list(deduped.values()),
+            )
+        conn.commit()
+
+    return {"shared_count": len(deduped), "sales_count": sales_count, "updated_at": now}
+
+
+def clear_pharmacy_stock_snapshot(pharmacy_id: str) -> int:
+    """Eczanenin paylaştığı tüm stok kayıtlarını siler."""
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.commit()
+        return cur.rowcount
+
+
+def _get_members_for_group_ids(conn, group_ids: List[str], pharmacy_id: str, include_self: bool = True) -> List[dict]:
+    if not group_ids:
+        return []
+    placeholders = ",".join("?" for _ in group_ids)
+    if include_self:
+        rows = conn.execute(
+            f"""
+            SELECT DISTINCT p.id AS pharmacy_id, p.name AS pharmacy_name
+            FROM sister_group_members m
+            JOIN pharmacies p ON p.id = m.pharmacy_id
+            WHERE m.group_id IN ({placeholders})
+            """,
+            group_ids,
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            f"""
+            SELECT DISTINCT p.id AS pharmacy_id, p.name AS pharmacy_name
+            FROM sister_group_members m
+            JOIN pharmacies p ON p.id = m.pharmacy_id
+            WHERE m.group_id IN ({placeholders}) AND p.id != ?
+            """,
+            [*group_ids, pharmacy_id],
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def search_sister_group_stock(
+    pharmacy_id: str,
+    query: str = "",
+    group_id: Optional[str] = None,
+    limit: int = 200,
+) -> dict:
+    """Seçilen gruptaki tüm eczanelerin birleştirilmiş stoğunu, aylık çıkışını ve yeterlilik gününü döndürür."""
+    q = query.strip().casefold()
+    with get_connection() as conn:
+        if group_id:
+            chk = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? AND group_id = ?",
+                (pharmacy_id, group_id),
+            ).fetchone()
+            target_ids = [chk["group_id"]] if chk else []
+        else:
+            row = conn.execute(
+                "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ? LIMIT 1",
+                (pharmacy_id,),
+            ).fetchone()
+            target_ids = [row["group_id"]] if row else []
+
+        members = _get_members_for_group_ids(conn, target_ids, pharmacy_id, include_self=True)
+        if not members:
+            return {
+                "in_group": False,
+                "group_id": None,
+                "items": [],
+                "total_unique_products": 0,
+                "total_group_units": 0.0,
+                "total_group_monthly_sales": 0.0,
+            }
+
+        member_ids = [m["pharmacy_id"] for m in members]
+        name_map = {m["pharmacy_id"]: m["pharmacy_name"] for m in members}
+        placeholders = ",".join("?" for _ in member_ids)
+
+        rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, item_key, barcode, product_name, stock, monthly_avg_sales, updated_at
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id IN ({placeholders})
+            """,
+            member_ids,
+        ).fetchall()
+
+        annual_meta_rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, months_count, updated_at
+            FROM pharmacy_sales_history_meta
+            WHERE pharmacy_id IN ({placeholders})
+            """,
+            member_ids,
+        ).fetchall()
+        annual_rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, item_key, barcode, product_name, SUM(qty_sold) AS total_qty
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id IN ({placeholders})
+            GROUP BY pharmacy_id, item_key, barcode, product_name
+            """,
+            member_ids,
+        ).fetchall()
+
+    from app.services.barcode_catalog import normalize_product_name, resolve_product_info
+
+    annual_months_map = {r["pharmacy_id"]: max(1, int(r["months_count"] or 12)) for r in annual_meta_rows}
+    annual_updated_map = {r["pharmacy_id"]: (r["updated_at"] or "") for r in annual_meta_rows}
+
+    q_norm = normalize_product_name(query)
+    grouped = {}
+
+    def _ensure_product_member(key, b, pn, pid):
+        if key not in grouped:
+            grouped[key] = {
+                "barcode": b,
+                "product_name": pn,
+                "total_stock": 0.0,
+                "group_monthly_sales": 0.0,
+                "has_sales_data": False,
+                "positive_member_count": 0,
+                "member_map": {},
+            }
+        else:
+            if grouped[key]["barcode"] == "-" and b != "-":
+                grouped[key]["barcode"] = b
+            if not grouped[key]["product_name"] and pn:
+                grouped[key]["product_name"] = pn
+        mm = grouped[key]["member_map"]
+        if pid not in mm:
+            mm[pid] = {
+                "pharmacy_id": pid,
+                "pharmacy_name": name_map.get(pid, "Eczane"),
+                "stock": 0.0,
+                "daily_monthly_avg": None,
+                "annual_monthly_avg": None,
+                "annual_total_sold": None,
+                "annual_months_count": annual_months_map.get(pid),
+                "monthly_avg_sales": None,
+                "days_of_cover": None,
+                "sales_source": "none",
+                "updated_at": "",
+                "is_self": pid == pharmacy_id,
+            }
+        return mm[pid]
+
+    # 1) Günlük paylaşılan stok & satış verisi
+    for r in rows:
+        raw_pn = r["product_name"] or ""
+        raw_b = (r["barcode"] or "").strip()
+        resolved_b, pn = resolve_product_info(raw_pn, raw_b)
+        b = resolved_b if resolved_b else "-"
+        if q_norm:
+            pn_norm = normalize_product_name(pn)
+            if q_norm not in b.casefold() and q_norm not in pn_norm:
+                continue
+        key = f"b:{b.lower()}" if b != "-" else f"n:{pn.casefold()}"
+        m_entry = _ensure_product_member(key, b, pn, r["pharmacy_id"])
+        m_entry["stock"] = float(r["stock"] or 0.0)
+        m_entry["updated_at"] = r["updated_at"] or ""
+        if r["monthly_avg_sales"] is not None:
+            m_entry["daily_monthly_avg"] = round(float(r["monthly_avg_sales"]), 2)
+
+    # 2) 1-2 yıllık Satış Hafızası verisi
+    for ar in annual_rows:
+        raw_pn = ar["product_name"] or ""
+        raw_b = (ar["barcode"] or "").strip()
+        resolved_b, pn = resolve_product_info(raw_pn, raw_b)
+        b = resolved_b if resolved_b else "-"
+        if q_norm:
+            pn_norm = normalize_product_name(pn)
+            if q_norm not in b.casefold() and q_norm not in pn_norm:
+                continue
+        key = f"b:{b.lower()}" if b != "-" else f"n:{pn.casefold()}"
+        pid = ar["pharmacy_id"]
+        m_entry = _ensure_product_member(key, b, pn, pid)
+        total_qty = float(ar["total_qty"] or 0.0)
+        months_cnt = annual_months_map.get(pid, 12)
+        m_entry["annual_total_sold"] = round((m_entry["annual_total_sold"] or 0.0) + total_qty, 1)
+        m_entry["annual_monthly_avg"] = round(m_entry["annual_total_sold"] / max(1.0, float(months_cnt)), 2)
+        m_entry["annual_months_count"] = months_cnt
+        if not m_entry["updated_at"]:
+            m_entry["updated_at"] = annual_updated_map.get(pid, "")
+
+    items = []
+    total_monthly_all = 0.0
+    for item in grouped.values():
+        member_list = []
+        total_stock = 0.0
+        group_monthly = 0.0
+        has_sales = False
+        positive_count = 0
+
+        for m in item["member_map"].values():
+            d_avg = m["daily_monthly_avg"]
+            a_avg = m["annual_monthly_avg"]
+            if d_avg is not None and a_avg is not None:
+                eff = d_avg if d_avg > 0 else a_avg
+                m["sales_source"] = "both"
+            elif a_avg is not None:
+                eff = a_avg
+                m["sales_source"] = "annual"
+            elif d_avg is not None:
+                eff = d_avg
+                m["sales_source"] = "daily"
+            else:
+                eff = None
+                m["sales_source"] = "none"
+
+            m["monthly_avg_sales"] = round(eff, 2) if eff is not None else None
+            if eff is not None and eff > 0:
+                m["days_of_cover"] = round(max(0.0, m["stock"]) / (eff / 30.0), 1)
+            else:
+                m["days_of_cover"] = None
+
+            total_stock += m["stock"]
+            if eff is not None:
+                has_sales = True
+                group_monthly += eff
+            if m["stock"] > 0:
+                positive_count += 1
+            member_list.append(m)
+
+        member_list.sort(key=lambda x: (not x["is_self"], -x["stock"], x["pharmacy_name"]))
+        item["members"] = member_list
+        item["total_stock"] = round(total_stock, 2)
+        item["positive_member_count"] = positive_count
+        if has_sales and group_monthly > 0:
+            item["group_monthly_sales"] = round(group_monthly, 2)
+            item["group_days_of_cover"] = round(max(0.0, item["total_stock"]) / (item["group_monthly_sales"] / 30.0), 1)
+            total_monthly_all += item["group_monthly_sales"]
+        else:
+            item["group_monthly_sales"] = round(group_monthly, 2) if has_sales else None
+            item["group_days_of_cover"] = None
+        item.pop("has_sales_data", None)
+        item.pop("member_map", None)
+        items.append(item)
+
+    items.sort(key=lambda x: (-x["total_stock"], x["product_name"].casefold()))
+    total_units = round(sum(max(0.0, x["total_stock"]) for x in items), 2)
+
+    return {
+        "in_group": True,
+        "group_id": target_ids[0],
+        "items": items[:limit],
+        "total_unique_products": len(items),
+        "total_group_units": total_units,
+        "total_group_monthly_sales": round(total_monthly_all, 2),
+    }
+
+
+def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> dict:
+    """Günlük Sipariş listesindeki sıfır/az ürünlerin TÜM gruplardaki kardeş eczane stoklarını döndürür."""
+    with get_connection() as conn:
+        g_rows = conn.execute(
+            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchall()
+        group_ids = [r["group_id"] for r in g_rows]
+        if not group_ids:
+            return {"in_group": False, "matches": {}}
+
+        siblings = _get_members_for_group_ids(conn, group_ids, pharmacy_id, include_self=False)
+        if not siblings:
+            return {"in_group": True, "matches": {}}
+
+        sib_ids = [s["pharmacy_id"] for s in siblings]
+        name_map = {s["pharmacy_id"]: s["pharmacy_name"] for s in siblings}
+        placeholders = ",".join("?" for _ in sib_ids)
+        rows = conn.execute(
+            f"""
+            SELECT pharmacy_id, barcode, product_name, stock, monthly_avg_sales, updated_at
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id IN ({placeholders}) AND stock > 0
+            """,
+            sib_ids,
+        ).fetchall()
+
+    by_barcode = {}
+    by_name = {}
+    for r in rows:
+        entry = {
+            "pharmacy_id": r["pharmacy_id"],
+            "pharmacy_name": name_map.get(r["pharmacy_id"], "Eczane"),
+            "stock": float(r["stock"]),
+            "monthly_avg_sales": round(float(r["monthly_avg_sales"]), 2) if r["monthly_avg_sales"] is not None else None,
+            "updated_at": r["updated_at"],
+        }
+        b = (r["barcode"] or "-").strip().lower()
+        pn = (r["product_name"] or "").strip().casefold()
+        if b and b != "-":
+            by_barcode.setdefault(b, []).append(entry)
+        if pn:
+            by_name.setdefault(pn, []).append(entry)
+
+    matches = {}
+    for qi in query_items:
+        b = str(qi.get("barcode") or "-").strip()
+        pn = str(qi.get("product_name") or "").strip()
+        match_key = f"{b.lower()}||{pn.casefold()}"
+        found = by_barcode.get(b.lower(), []) if (b and b != "-") else []
+        if not found and pn:
+            found = by_name.get(pn.casefold(), [])
+        if found:
+            matches[match_key] = sorted(found, key=lambda x: (-x["stock"], x["pharmacy_name"]))
+
+    return {"in_group": True, "matches": matches}
+
+
+def ensure_configured_admin(hash_password_fn) -> None:
+    """ADMIN_EMAIL ve ADMIN_PASSWORD tanımlıysa sabit yönetici hesabını her açılışta garanti eder."""
+    admin_email = (settings.ADMIN_EMAIL or "").strip().lower()
+    admin_password = settings.ADMIN_PASSWORD or ""
+    if not admin_email or not admin_password:
+        return
+
+    now = datetime.utcnow().isoformat()
+    pw_hash = hash_password_fn(admin_password)
+
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id, pharmacy_id FROM users WHERE email = ?",
+            (admin_email,),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE users SET role = 'admin', is_active = 1, password_hash = ? WHERE id = ?",
+                (pw_hash, existing["id"]),
+            )
+            conn.execute(
+                "UPDATE pharmacies SET plan = 'pro', is_active = 1, trial_ends_at = NULL WHERE id = ?",
+                (existing["pharmacy_id"],),
+            )
+        else:
+            pharmacy_id = str(uuid.uuid4())
+            user_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO pharmacies (id, name, gln_number, plan, is_active, trial_ends_at, created_at)
+                VALUES (?, ?, NULL, 'pro', 1, NULL, ?)
+                """,
+                (pharmacy_id, settings.ADMIN_PHARMACY_NAME, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO users (id, pharmacy_id, full_name, email, password_hash, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, 'admin', 1, ?)
+                """,
+                (user_id, pharmacy_id, settings.ADMIN_FULL_NAME, admin_email, pw_hash, now),
+            )
+        conn.commit()
+
+
+def make_product_item_key(barcode: str, product_name: str) -> str:
+    b = (barcode or "-").strip().lower()
+    if b and b != "-":
+        return f"bc:{b}"
+    n = " ".join((product_name or "").strip().lower().split())
+    return f"nm:{n}"
+
+
+def list_ignored_products(pharmacy_id: str) -> List[dict]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, created_at
+            FROM pharmacy_ignored_products
+            WHERE pharmacy_id = ?
+            ORDER BY product_name ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    return [
+        {
+            "item_key": r["item_key"],
+            "barcode": r["barcode"],
+            "product_name": r["product_name"],
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def get_ignored_item_keys(pharmacy_id: str) -> set:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT item_key FROM pharmacy_ignored_products WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchall()
+    return {r["item_key"] for r in rows}
+
+
+def add_ignored_product(pharmacy_id: str, barcode: str, product_name: str) -> dict:
+    clean_bc = (barcode or "-").strip() or "-"
+    clean_name = (product_name or "").strip()
+    if not clean_name:
+        raise ValueError("Ürün adı boş olamaz.")
+    item_key = make_product_item_key(clean_bc, clean_name)
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM pharmacy_ignored_products WHERE pharmacy_id = ? AND item_key = ?",
+            (pharmacy_id, item_key),
+        )
+        conn.execute(
+            """
+            INSERT INTO pharmacy_ignored_products (pharmacy_id, item_key, barcode, product_name, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (pharmacy_id, item_key, clean_bc, clean_name, now),
+        )
+        conn.commit()
+    return {
+        "item_key": item_key,
+        "barcode": clean_bc,
+        "product_name": clean_name,
+        "created_at": now,
+    }
+
+
+def remove_ignored_product(pharmacy_id: str, item_key: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_ignored_products WHERE pharmacy_id = ? AND item_key = ?",
+            (pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def record_daily_stock_history(pharmacy_id: str, zero_items: list, low_items: list) -> None:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        for item in zero_items:
+            bc = (getattr(item, "barcode", None) or item.get("barcode") if isinstance(item, dict) else getattr(item, "barcode", "-")) or "-"
+            name = (item.get("product_name") if isinstance(item, dict) else getattr(item, "product_name", "")) or ""
+            if not name:
+                continue
+            key = make_product_item_key(bc, name)
+            existing = conn.execute(
+                """
+                SELECT zero_hit_count, low_hit_count, total_seen_count
+                FROM pharmacy_stock_history
+                WHERE pharmacy_id = ? AND item_key = ?
+                """,
+                (pharmacy_id, key),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE pharmacy_stock_history
+                    SET zero_hit_count = ?, total_seen_count = ?, last_stock = 0, last_seen_at = ?, barcode = ?, product_name = ?
+                    WHERE pharmacy_id = ? AND item_key = ?
+                    """,
+                    (
+                        int(existing["zero_hit_count"]) + 1,
+                        int(existing["total_seen_count"]) + 1,
+                        now,
+                        bc,
+                        name,
+                        pharmacy_id,
+                        key,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO pharmacy_stock_history
+                        (pharmacy_id, item_key, barcode, product_name, zero_hit_count, low_hit_count, total_seen_count, last_stock, last_seen_at)
+                    VALUES (?, ?, ?, ?, 1, 0, 1, 0, ?)
+                    """,
+                    (pharmacy_id, key, bc, name, now),
+                )
+
+        for item in low_items:
+            bc = (item.get("barcode") if isinstance(item, dict) else getattr(item, "barcode", "-")) or "-"
+            name = (item.get("product_name") if isinstance(item, dict) else getattr(item, "product_name", "")) or ""
+            st = float((item.get("stock") if isinstance(item, dict) else getattr(item, "stock", 0)) or 0)
+            if not name:
+                continue
+            key = make_product_item_key(bc, name)
+            existing = conn.execute(
+                """
+                SELECT zero_hit_count, low_hit_count, total_seen_count
+                FROM pharmacy_stock_history
+                WHERE pharmacy_id = ? AND item_key = ?
+                """,
+                (pharmacy_id, key),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE pharmacy_stock_history
+                    SET low_hit_count = ?, total_seen_count = ?, last_stock = ?, last_seen_at = ?, barcode = ?, product_name = ?
+                    WHERE pharmacy_id = ? AND item_key = ?
+                    """,
+                    (
+                        int(existing["low_hit_count"]) + 1,
+                        int(existing["total_seen_count"]) + 1,
+                        st,
+                        now,
+                        bc,
+                        name,
+                        pharmacy_id,
+                        key,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO pharmacy_stock_history
+                        (pharmacy_id, item_key, barcode, product_name, zero_hit_count, low_hit_count, total_seen_count, last_stock, last_seen_at)
+                    VALUES (?, ?, ?, ?, 0, 1, 1, ?, ?)
+                    """,
+                    (pharmacy_id, key, bc, name, st, now),
+                )
+        conn.commit()
+
+
+def list_threshold_suggestions(pharmacy_id: str, default_threshold: int = 3) -> List[dict]:
+    ignored_keys = get_ignored_item_keys(pharmacy_id)
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, zero_hit_count, low_hit_count,
+                   total_seen_count, last_stock, last_seen_at, custom_min_threshold
+            FROM pharmacy_stock_history
+            WHERE pharmacy_id = ? AND dismissed_at IS NULL
+            ORDER BY zero_hit_count DESC, low_hit_count DESC, product_name ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    suggestions = []
+    for r in rows:
+        if r["item_key"] in ignored_keys:
+            continue
+        z = int(r["zero_hit_count"] or 0)
+        lo = int(r["low_hit_count"] or 0)
+        total = int(r["total_seen_count"] or 0)
+        if z < 2 and (z + lo) < 3:
+            continue
+        current_min = int(r["custom_min_threshold"]) if r["custom_min_threshold"] is not None else int(default_threshold)
+        suggested = min(25, max(current_min + 2, current_min + z * 2 + lo))
+        if suggested <= current_min:
+            continue
+
+        parts = []
+        if z > 0:
+            parts.append(f"{z} kez sıfır")
+        if lo > 0:
+            parts.append(f"{lo} kez azalan")
+        reason = f"Son {total} kontrolde " + ", ".join(parts)
+
+        suggestions.append(
+            {
+                "item_key": r["item_key"],
+                "barcode": r["barcode"],
+                "product_name": r["product_name"],
+                "zero_hit_count": z,
+                "low_hit_count": lo,
+                "total_seen_count": total,
+                "current_threshold": current_min,
+                "suggested_threshold": suggested,
+                "reason": reason,
+                "last_seen_at": r["last_seen_at"],
+            }
+        )
+    return suggestions
+
+
+def set_custom_min_threshold(pharmacy_id: str, item_key: str, threshold: int) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE pharmacy_stock_history
+            SET custom_min_threshold = ?, dismissed_at = NULL
+            WHERE pharmacy_id = ? AND item_key = ?
+            """,
+            (int(threshold), pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def dismiss_threshold_suggestion(pharmacy_id: str, item_key: str) -> bool:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE pharmacy_stock_history
+            SET dismissed_at = ?
+            WHERE pharmacy_id = ? AND item_key = ?
+            """,
+            (now, pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def save_hike_simulation(pharmacy_id: str, payload_json: str) -> str:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pharmacy_hike_simulations WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.execute(
+            """
+            INSERT INTO pharmacy_hike_simulations (pharmacy_id, payload_json, updated_at)
+            VALUES (?, ?, ?)
+            """,
+            (pharmacy_id, payload_json, now),
+        )
+        conn.commit()
+    return now
+
+
+def get_hike_simulation(pharmacy_id: str) -> Optional[dict]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT payload_json, updated_at FROM pharmacy_hike_simulations WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {"payload_json": row["payload_json"], "updated_at": row["updated_at"]}
+
+
+def delete_hike_simulation(pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_hike_simulations WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def get_saved_monthly_sales_map(pharmacy_id: str) -> dict:
+    """Eczanenin kayıtlı aylık ortalama satış hızlarını döndürür."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, monthly_avg_sales
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ? AND monthly_avg_sales IS NOT NULL
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    mapping = {}
+    for r in rows:
+        try:
+            val = float(r["monthly_avg_sales"])
+        except Exception:
+            continue
+        ik = str(r["item_key"] or "").strip()
+        bc = str(r["barcode"] or "").strip().lower()
+        if ik:
+            mapping[ik] = val
+        if bc and bc != "-":
+            mapping[f"b:{bc}"] = val
+    return mapping
+
+
+def update_user_and_pharmacy_profile(
+    user_id: str,
+    pharmacy_id: str,
+    pharmacy_name: str,
+    full_name: str,
+    gln_number: Optional[str] = None,
+) -> Optional[dict]:
+    clean_pharmacy = pharmacy_name.strip()
+    clean_name = full_name.strip()
+    clean_gln = (gln_number or "").strip() or None
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE pharmacies SET name = ?, gln_number = ? WHERE id = ?",
+            (clean_pharmacy, clean_gln, pharmacy_id),
+        )
+        conn.execute(
+            "UPDATE users SET full_name = ? WHERE id = ?",
+            (clean_name, user_id),
+        )
+        conn.commit()
+    return get_user_by_id(user_id)
+
+
+def get_user_password_hash(user_id: str) -> Optional[str]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE id = ? AND is_active = 1",
+            (user_id,),
+        ).fetchone()
+    return row["password_hash"] if row else None
+
+
+def update_user_password(user_id: str, new_password_hash: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ? AND is_active = 1",
+            (new_password_hash, user_id),
+        )
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def save_seasonal_analysis(pharmacy_id: str, payload_json: str) -> str:
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pharmacy_seasonal_analysis WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.execute(
+            """
+            INSERT INTO pharmacy_seasonal_analysis (pharmacy_id, payload_json, updated_at)
+            VALUES (?, ?, ?)
+            """,
+            (pharmacy_id, payload_json, now),
+        )
+        conn.commit()
+    return now
+
+
+def get_seasonal_analysis(pharmacy_id: str) -> Optional[dict]:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT payload_json, updated_at FROM pharmacy_seasonal_analysis WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {"payload_json": row["payload_json"], "updated_at": row["updated_at"]}
+
+
+def delete_seasonal_analysis(pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_seasonal_analysis WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        )
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def save_pharmacy_sales_history(
+    pharmacy_id: str,
+    rows: List[tuple],
+    meta: dict,
+    replace: bool = False,
+) -> dict:
+    """Eczanenin 1-2 yıllık tarihli satış hareketini kalıcı olarak kaydeder (SQLite + PostgreSQL)."""
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        if replace:
+            conn.execute("DELETE FROM pharmacy_monthly_sales WHERE pharmacy_id = ?", (pharmacy_id,))
+
+        payload = [
+            (pharmacy_id, item_key, ym, bc, pname, season, float(qty), now)
+            for (item_key, ym, bc, pname, season, qty) in rows
+        ]
+        if payload:
+            conn.executemany(
+                """
+                INSERT INTO pharmacy_monthly_sales
+                    (pharmacy_id, item_key, year_month, barcode, product_name, season, qty_sold, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(pharmacy_id, item_key, year_month) DO UPDATE SET
+                    barcode = excluded.barcode,
+                    product_name = excluded.product_name,
+                    season = excluded.season,
+                    qty_sold = excluded.qty_sold,
+                    updated_at = excluded.updated_at
+                """,
+                payload,
+            )
+
+        # Kayıt sonrası gerçek kapsanan aralık/sayıları hesapla
+        ym_rows = conn.execute(
+            """
+            SELECT MIN(year_month) AS min_ym, MAX(year_month) AS max_ym,
+                   COUNT(DISTINCT year_month) AS m_cnt,
+                   COUNT(DISTINCT item_key) AS p_cnt,
+                   COALESCE(SUM(qty_sold), 0) AS total_qty
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+
+        months_count = int(ym_rows["m_cnt"]) if ym_rows and ym_rows["m_cnt"] is not None else int(meta.get("months_count", 0))
+        unique_products = int(ym_rows["p_cnt"]) if ym_rows and ym_rows["p_cnt"] is not None else int(meta.get("unique_products", 0))
+        total_units = round(float(ym_rows["total_qty"]), 2) if ym_rows and ym_rows["total_qty"] is not None else float(meta.get("total_units", 0.0))
+
+        # Mevcut meta ile tarih aralığını genişlet (replace=False ise)
+        prev_meta = None if replace else conn.execute(
+            "SELECT min_date, max_date, covered_days, has_second_year FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+
+        min_date = meta["min_date"]
+        max_date = meta["max_date"]
+        if prev_meta:
+            if prev_meta["min_date"] and prev_meta["min_date"] < min_date:
+                min_date = prev_meta["min_date"]
+            if prev_meta["max_date"] and prev_meta["max_date"] > max_date:
+                max_date = prev_meta["max_date"]
+
+        try:
+            d1 = datetime.fromisoformat(min_date).date()
+            d2 = datetime.fromisoformat(max_date).date()
+            covered_days = (d2 - d1).days + 1
+        except Exception:
+            covered_days = int(meta.get("covered_days", 0))
+
+        has_second = 1 if (
+            meta.get("has_second_year")
+            or months_count >= 22
+            or covered_days >= 650
+            or (prev_meta and int(prev_meta["has_second_year"] or 0) == 1)
+        ) else 0
+
+        conn.execute(
+            """
+            INSERT INTO pharmacy_sales_history_meta
+                (pharmacy_id, min_date, max_date, covered_days, months_count, unique_products, total_units, has_second_year, last_filename, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(pharmacy_id) DO UPDATE SET
+                min_date = excluded.min_date,
+                max_date = excluded.max_date,
+                covered_days = excluded.covered_days,
+                months_count = excluded.months_count,
+                unique_products = excluded.unique_products,
+                total_units = excluded.total_units,
+                has_second_year = excluded.has_second_year,
+                last_filename = excluded.last_filename,
+                updated_at = excluded.updated_at
+            """,
+            (
+                pharmacy_id,
+                min_date,
+                max_date,
+                covered_days,
+                months_count,
+                unique_products,
+                total_units,
+                has_second,
+                meta.get("last_filename", ""),
+                now,
+            ),
+        )
+        conn.commit()
+
+    return get_pharmacy_sales_history_meta(pharmacy_id)
+
+
+def get_pharmacy_sales_history_meta(pharmacy_id: str) -> dict:
+    """Eczanenin yıllık satış hafızası durumunu döndürür."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT min_date, max_date, covered_days, months_count, unique_products,
+                   total_units, has_second_year, last_filename, updated_at
+            FROM pharmacy_sales_history_meta
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+    if not row:
+        return {
+            "is_ready": False,
+            "min_date": None,
+            "max_date": None,
+            "covered_days": 0,
+            "months_count": 0,
+            "unique_products": 0,
+            "total_units": 0.0,
+            "has_second_year": False,
+            "last_filename": None,
+            "updated_at": None,
+        }
+    covered_days = int(row["covered_days"] or 0)
+    months_count = int(row["months_count"] or 0)
+    return {
+        "is_ready": covered_days >= 330 or months_count >= 12,
+        "min_date": row["min_date"],
+        "max_date": row["max_date"],
+        "covered_days": covered_days,
+        "months_count": months_count,
+        "unique_products": int(row["unique_products"] or 0),
+        "total_units": round(float(row["total_units"] or 0.0), 2),
+        "has_second_year": bool(row["has_second_year"]),
+        "last_filename": row["last_filename"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def delete_pharmacy_sales_history(pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        c1 = conn.execute("DELETE FROM pharmacy_monthly_sales WHERE pharmacy_id = ?", (pharmacy_id,))
+        c2 = conn.execute("DELETE FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.commit()
+    return (c1.rowcount or 0) > 0 or (c2.rowcount or 0) > 0
+
+
+def get_annual_sales_velocity_map(pharmacy_id: str) -> dict:
+    """Yıllık satış hafızasından ürün bazlı aylık ortalama satış hızı haritası döndürür."""
+    with get_connection() as conn:
+        meta_row = conn.execute(
+            "SELECT months_count FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if not meta_row:
+            return {}
+        total_months = max(1.0, float(meta_row["months_count"] or 12))
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, SUM(qty_sold) AS total_qty
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            GROUP BY item_key, barcode
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    out = {}
+    for r in rows:
+        monthly_avg = round(float(r["total_qty"] or 0.0) / total_months, 2)
+        ik = r["item_key"]
+        if ik:
+            out[ik] = monthly_avg
+        bc = (r["barcode"] or "").strip().lower()
+        if bc and bc != "-":
+            out[f"b:{bc}"] = monthly_avg
+    return out
+
+
+def get_annual_sales_summary(
+    pharmacy_id: str,
+    season_filter: str = "",
+    query: str = "",
+    ratio_threshold: float = 1.5,
+    limit: int = 300,
+) -> dict:
+    """
+    Eczanenin 1-2 yıllık tarihli satış hafızasından:
+    - 4 mevsimlik aylık ortalama kırılımı (winter, spring, summer, autumn)
+    - 12 aylık mevsimsel profil (Oca..Ara ortalamaları)
+    - Zirve mevsim, zirve ay ve mevsimsellik oranı
+    - Barkod / ürün adı araması ve mevsim filtresi
+    üretir.
+    """
+    from app.services.barcode_catalog import normalize_product_name, resolve_product_info
+    from app.services.sales_history_parser import MONTH_SHORT_TR, SEASON_LABELS
+
+    meta = get_pharmacy_sales_history_meta(pharmacy_id)
+    if not meta["is_ready"] and meta["months_count"] == 0:
+        return {"meta": meta, "summary": None, "items": []}
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, year_month, barcode, product_name, season, qty_sold
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    if not rows:
+        return {"meta": meta, "summary": None, "items": []}
+
+    # Her mevsimde ve her takvim ayında (1..12) kaç farklı YYYY-MM dönemi var?
+    season_months_seen = {"winter": set(), "spring": set(), "summer": set(), "autumn": set()}
+    cal_month_seen = {m: set() for m in range(1, 13)}
+    all_yms = set()
+    by_item = {}
+
+    for r in rows:
+        ym = r["year_month"]
+        all_yms.add(ym)
+        try:
+            cal_m = int(ym.split("-")[1])
+        except Exception:
+            cal_m = 1
+        s_key = r["season"]
+        if s_key in season_months_seen:
+            season_months_seen[s_key].add(ym)
+        if 1 <= cal_m <= 12:
+            cal_month_seen[cal_m].add(ym)
+
+        ik = r["item_key"]
+        raw_bc = (r["barcode"] or "").strip()
+        pn = r["product_name"] or ""
+        if ik not in by_item:
+            resolved_bc, clean_pn = resolve_product_info(pn, raw_bc)
+            bc = resolved_bc or "-"
+            pn = clean_pn or pn
+            by_item[ik] = {
+                "item_key": ik,
+                "barcode": bc,
+                "product_name": pn,
+                "season_totals": {"winter": 0.0, "spring": 0.0, "summer": 0.0, "autumn": 0.0},
+                "month_totals": {m: 0.0 for m in range(1, 13)},
+                "total_sold": 0.0,
+            }
+        qty = float(r["qty_sold"] or 0.0)
+        if s_key in by_item[ik]["season_totals"]:
+            by_item[ik]["season_totals"][s_key] += qty
+        if 1 <= cal_m <= 12:
+            by_item[ik]["month_totals"][cal_m] += qty
+        by_item[ik]["total_sold"] += qty
+
+    total_months_denom = max(1, len(all_yms))
+    season_denoms = {s: max(1, len(ms)) for s, ms in season_months_seen.items()}
+    cal_denoms = {m: max(1, len(ms)) for m, ms in cal_month_seen.items()}
+
+    q_norm = normalize_product_name(query)
+    s_filter = (season_filter or "").strip().lower()
+
+    counts = {"winter": 0, "spring": 0, "summer": 0, "autumn": 0, "stable": 0}
+    items = []
+    # Genel eczane toplamı ay ay
+    pharmacy_monthly_totals = {m: 0.0 for m in range(1, 13)}
+
+    for entry in by_item.values():
+        bc = entry["barcode"]
+        pn = entry["product_name"]
+        for m in range(1, 13):
+            pharmacy_monthly_totals[m] += entry["month_totals"][m] / cal_denoms[m]
+
+        s_avgs = {
+            s: round(entry["season_totals"][s] / season_denoms[s], 2)
+            for s in ("winter", "spring", "summer", "autumn")
+        }
+        monthly_profile = {
+            str(m): round(entry["month_totals"][m] / cal_denoms[m], 2)
+            for m in range(1, 13)
+        }
+        annual_monthly_avg = round(entry["total_sold"] / total_months_denom, 2)
+
+        present_seasons = [(s, s_avgs[s]) for s in ("winter", "spring", "summer", "autumn") if len(season_months_seen[s]) > 0]
+        peak_season, peak_val = max(present_seasons, key=lambda x: x[1]) if present_seasons else ("winter", 0.0)
+        min_val = min(v for _, v in present_seasons) if present_seasons else 0.0
+        ratio = round(peak_val / max(min_val, 0.25), 2)
+
+        if ratio >= ratio_threshold and peak_val >= 1.0:
+            season_key = peak_season
+            season_tag = SEASON_LABELS[peak_season]
+            is_seasonal = True
+            counts[peak_season] += 1
+        else:
+            season_key = "stable"
+            season_tag = "Düzenli"
+            is_seasonal = False
+            counts["stable"] += 1
+
+        peak_month_num = max(range(1, 13), key=lambda m: entry["month_totals"][m] / cal_denoms[m])
+        peak_month_label = MONTH_SHORT_TR[peak_month_num]
+
+        if s_filter and s_filter != "all" and season_key != s_filter:
+            continue
+        if q_norm:
+            pn_norm = normalize_product_name(pn)
+            if q_norm not in bc.casefold() and q_norm not in pn_norm:
+                continue
+
+        items.append(
+            {
+                "barcode": bc,
+                "product_name": pn,
+                "total_sold": round(entry["total_sold"], 1),
+                "monthly_avg": annual_monthly_avg,
+                "winter_avg": s_avgs["winter"],
+                "spring_avg": s_avgs["spring"],
+                "summer_avg": s_avgs["summer"],
+                "autumn_avg": s_avgs["autumn"],
+                "peak_season": season_key,
+                "season_tag": season_tag,
+                "is_seasonal": is_seasonal,
+                "season_ratio": ratio,
+                "peak_month": peak_month_label,
+                "monthly_profile": monthly_profile,
+            }
+        )
+
+    items.sort(key=lambda x: (-x["total_sold"], x["product_name"].casefold()))
+
+    return {
+        "meta": meta,
+        "summary": {
+            "total_products": len(by_item),
+            "winter_count": counts["winter"],
+            "spring_count": counts["spring"],
+            "summer_count": counts["summer"],
+            "autumn_count": counts["autumn"],
+            "stable_count": counts["stable"],
+            "pharmacy_monthly_totals": [
+                {"month": m, "label": MONTH_SHORT_TR[m], "avg_units": round(pharmacy_monthly_totals[m], 1)}
+                for m in range(1, 13)
+            ],
+        },
+        "items": items[:limit],
+    }
