@@ -744,7 +744,7 @@ export default function PriceHikeTab() {
                   ? " ve zam sonrası satış fiyatı farkından hesaplandı"
                   : " (satış fiyatı sütunu bulunamadığı için maliyet üzerinden tahmin edildi)"}
                 {summary.stock_source === "sister_snapshot"
-                  ? " • Güncel stok: Kardeş Eczaneler verisinden düşüldü"
+                  ? ` • Güncel stok: Kardeş Eczaneler (${summary.stock_matched_count || 0}/${summary.sister_stock_total_count || 0} ürün eşleşti)`
                   : summary.stock_source === "file"
                   ? " • Güncel stok: Yüklenen dosyadan düşüldü"
                   : summary.stock_column_detected

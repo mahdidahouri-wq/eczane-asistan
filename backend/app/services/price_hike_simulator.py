@@ -168,6 +168,7 @@ def simulate_price_hike_stock(
     retail_found_any = False
     stock_found_any = False
     stock_source = "none"
+    sister_stock_total_count = int((history_source or {}).get("stock_rows_count") or 0)
     data_source = "file"
     effective_period_days = max(1, int(period_days))
     effective_target_days = max(1, int(max_stock_days))
@@ -531,6 +532,8 @@ def simulate_price_hike_stock(
         auto_filled_slow_count=auto_filled_slow_count,
         budget_shortfall_reason=budget_shortfall_reason,
         stock_source=stock_source,
+        stock_matched_count=sum(1 for it in aggregated.values() if it.get("current_stock") is not None),
+        sister_stock_total_count=sister_stock_total_count,
     )
 
     return HikeSimulationResponse(summary=summary, items=selected_items)

@@ -1801,6 +1801,8 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
             (pharmacy_id,),
         ).fetchall()
 
+    import re as _re
+    from app.services.barcode_catalog import normalize_product_name as _cat_norm
     from app.services.excel_parser import _clean_barcode, _normalize_header
 
     stock_map: dict = {}
@@ -1811,13 +1813,20 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
             continue
         ik = str(sr["item_key"] or "").strip()
         bc = _clean_barcode(sr["barcode"]) if sr["barcode"] else ""
-        pn_norm = _normalize_header(sr["product_name"]) if sr["product_name"] else ""
+        bc_digits = _re.sub(r"\D+", "", bc).lstrip("0") if bc else ""
+        pn_raw = str(sr["product_name"] or "").strip()
+        pn_norm = _normalize_header(pn_raw) if pn_raw else ""
+        pn_cat = _cat_norm(pn_raw) if pn_raw else ""
         if ik:
             stock_map[ik] = st
         if bc and bc != "-":
             stock_map[f"b:{bc.lower()}"] = st
+        if bc_digits and len(bc_digits) >= 5:
+            stock_map[f"d:{bc_digits}"] = st
         if pn_norm:
             stock_map[f"n:{pn_norm}"] = st
+        if pn_cat:
+            stock_map[f"c:{pn_cat}"] = st
 
     if not sales_rows:
         return {
@@ -1888,12 +1897,19 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
             continue
         bc = g["barcode"]
         bc_clean = _clean_barcode(bc) if bc and bc != "-" else ""
-        pn_norm = _normalize_header(g["product_name"]) if g["product_name"] else ""
+        bc_digits = _re.sub(r"\D+", "", bc_clean).lstrip("0") if bc_clean else ""
+        pn_raw = str(g["product_name"] or "").strip()
+        pn_norm = _normalize_header(pn_raw) if pn_raw else ""
+        pn_cat = _cat_norm(pn_raw) if pn_raw else ""
         stock_val = stock_map.get(ik)
         if stock_val is None and bc_clean and bc_clean != "-":
             stock_val = stock_map.get(f"b:{bc_clean.lower()}")
+        if stock_val is None and bc_digits and len(bc_digits) >= 5:
+            stock_val = stock_map.get(f"d:{bc_digits}")
         if stock_val is None and pn_norm:
             stock_val = stock_map.get(f"n:{pn_norm}")
+        if stock_val is None and pn_cat:
+            stock_val = stock_map.get(f"c:{pn_cat}")
         entry = {
             "item_key": ik,
             "barcode": bc,
@@ -1910,6 +1926,7 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
         "items": items_map,
         "unique_items": list({id(v): v for v in items_map.values()}.values()),
         "stock_map": stock_map,
+        "stock_rows_count": len(stock_rows),
         "months_count": len(all_year_months),
         "target_months": selected,
         "effective_days": effective_days,
