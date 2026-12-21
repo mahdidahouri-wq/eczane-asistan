@@ -26,24 +26,60 @@ const MF_PRESETS = [
   { buy: 100, free: 25, label: "100+25" },
 ];
 
+const MF_STORAGE_KEY = "eczane_mf_module_state_v1";
+
+function loadSavedMfState() {
+  try {
+    const raw = localStorage.getItem(MF_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 export default function MfModuleTab() {
   const fileInputRef = useRef(null);
   const dropdownRef = useRef(null);
 
-  const [query, setQuery] = useState("");
+  const [initial] = useState(() => loadSavedMfState() || {});
+
+  const [query, setQuery] = useState(typeof initial.query === "string" ? initial.query : "");
   const [excelFile, setExcelFile] = useState(null);
-  const [excelPeriod, setExcelPeriod] = useState("auto");
-  const [targetMode, setTargetMode] = useState("monthly");
-  const [targetMonths, setTargetMonths] = useState([12, 1, 2]);
+  const [savedFileName, setSavedFileName] = useState(typeof initial.savedFileName === "string" ? initial.savedFileName : "");
+  const [excelPeriod, setExcelPeriod] = useState(typeof initial.excelPeriod === "string" ? initial.excelPeriod : "auto");
+  const [targetMode, setTargetMode] = useState(typeof initial.targetMode === "string" ? initial.targetMode : "monthly");
+  const [targetMonths, setTargetMonths] = useState(
+    Array.isArray(initial.targetMonths) && initial.targetMonths.length > 0 ? initial.targetMonths : [12, 1, 2]
+  );
   const [monthsOpen, setMonthsOpen] = useState(false);
 
-  const [buyQty, setBuyQty] = useState(10);
-  const [freeQty, setFreeQty] = useState(2);
-  const [currentStock, setCurrentStock] = useState("");
+  const [buyQty, setBuyQty] = useState(Number.isFinite(Number(initial.buyQty)) && Number(initial.buyQty) > 0 ? Number(initial.buyQty) : 10);
+  const [freeQty, setFreeQty] = useState(Number.isFinite(Number(initial.freeQty)) && Number(initial.freeQty) >= 0 ? Number(initial.freeQty) : 2);
+  const [currentStock, setCurrentStock] = useState(initial.currentStock !== undefined && initial.currentStock !== null ? String(initial.currentStock) : "");
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState(initial.result || null);
+
+  useEffect(() => {
+    try {
+      const payload = {
+        query,
+        savedFileName,
+        excelPeriod,
+        targetMode,
+        targetMonths,
+        buyQty,
+        freeQty,
+        currentStock,
+        result,
+      };
+      localStorage.setItem(MF_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Depolama dolu veya kapalıysa sessizce devam et
+    }
+  }, [query, savedFileName, excelPeriod, targetMode, targetMonths, buyQty, freeQty, currentStock, result]);
 
   useEffect(() => {
     const handleOutside = (e) => {
@@ -85,13 +121,37 @@ export default function MfModuleTab() {
         file: excelFile,
       });
       setResult(data);
+      if (excelFile?.name) {
+        setSavedFileName(excelFile.name);
+      }
     } catch (err) {
-      setResult(null);
       setError(err.message || "MF analizi hesaplanamadı.");
     } finally {
       setIsLoading(false);
     }
   };
+
+  const handleClearAll = () => {
+    setQuery("");
+    setExcelFile(null);
+    setSavedFileName("");
+    setExcelPeriod("auto");
+    setTargetMode("monthly");
+    setTargetMonths([12, 1, 2]);
+    setBuyQty(10);
+    setFreeQty(2);
+    setCurrentStock("");
+    setResult(null);
+    setError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    try {
+      localStorage.removeItem(MF_STORAGE_KEY);
+    } catch {}
+  };
+
+  const hasAnySavedData = Boolean(
+    result || query.trim() || savedFileName || currentStock !== ""
+  );
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -157,7 +217,11 @@ export default function MfModuleTab() {
                   type="file"
                   accept=".xlsx,.xls,.pdf"
                   disabled={isLoading}
-                  onChange={(e) => setExcelFile(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    setExcelFile(f);
+                    if (f) setSavedFileName(f.name);
+                  }}
                   style={{
                     flex: 1,
                     padding: "7px 8px",
@@ -168,7 +232,7 @@ export default function MfModuleTab() {
                     fontSize: "13px",
                   }}
                 />
-                {excelFile && (
+                {(excelFile || savedFileName) && (
                   <button
                     type="button"
                     className="btn"
@@ -180,6 +244,7 @@ export default function MfModuleTab() {
                     }}
                     onClick={() => {
                       setExcelFile(null);
+                      setSavedFileName("");
                       if (fileInputRef.current) fileInputRef.current.value = "";
                     }}
                   >
@@ -188,6 +253,12 @@ export default function MfModuleTab() {
                 )}
               </div>
             </div>
+
+            {!excelFile && savedFileName && (
+              <div style={{ flex: "1 1 100%", fontSize: "12px", color: "var(--text-muted)", marginTop: "-6px" }}>
+                Hafızadaki son dosya sonucu gösteriliyor: <strong>{savedFileName}</strong> (yeni analiz için tekrar dosya seçebilir veya &quot;Veriyi Temizle&quot;ye basabilirsin)
+              </div>
+            )}
 
             {excelFile && (
               <div className="control-group" style={{ flex: "0 0 180px" }}>
@@ -424,6 +495,17 @@ export default function MfModuleTab() {
                 />
               </div>
               <div style={{ flex: 1 }} />
+              {hasAnySavedData && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={isLoading}
+                  onClick={handleClearAll}
+                  style={{ padding: "10px 16px", fontSize: "14px", fontWeight: 600 }}
+                >
+                  Veriyi Temizle
+                </button>
+              )}
               <button
                 type="submit"
                 className="btn btn-primary"

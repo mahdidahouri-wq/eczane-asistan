@@ -1,11 +1,16 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes import admin, auth, health, history, sister, stock
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.database import ensure_configured_admin, init_db
 from app.services.barcode_catalog import seed_product_catalog
+
+logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
@@ -26,6 +31,14 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        logger.exception("Beklenmeyen sunucu hatası: %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": f"Sunucu hatası oluştu: {exc}"},
+        )
 
     app.include_router(health.router, prefix=settings.API_PREFIX)
     app.include_router(auth.router, prefix=settings.API_PREFIX)

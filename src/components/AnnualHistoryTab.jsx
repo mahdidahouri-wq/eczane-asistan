@@ -63,11 +63,19 @@ export default function AnnualHistoryTab({ onStatusChange }) {
         replace: false,
         requireOneYear: false,
       });
-      setMessage(res.message || "Rapor eklendi ve satış hafızası güncellendi.");
+      const warnText = res?.warnings?.length ? ` Uyarılar: ${res.warnings.join(" | ")}` : "";
+      setMessage((res.message || "Rapor eklendi ve satış hafızası güncellendi.") + warnText);
       setExtraFile(null);
       await loadData(season, search);
     } catch (err) {
-      setError(err.message || "Dosya eklenemedi.");
+      const msg = err?.message || "";
+      if (/failed to fetch/i.test(msg)) {
+        setError(
+          "Sunucuya ulaşılamadı (bağlantı, CORS veya zaman aşımı). Dosya çok büyükse (.pdf) Excel (.xlsx) olarak dışa aktarıp ya da iki parçaya bölerek yüklemeyi deneyin."
+        );
+      } else {
+        setError(msg || "Dosya eklenemedi.");
+      }
     } finally {
       setIsUpdating(false);
     }

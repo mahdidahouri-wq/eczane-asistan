@@ -35,6 +35,7 @@ SALES_QTY_EXACT = {
     "cikis",
     "cikis miktari",
     "miktar",
+    "mik",
     "adet",
     "toplam satis",
 }

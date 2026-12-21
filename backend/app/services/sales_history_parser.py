@@ -275,6 +275,13 @@ def parse_dated_sales_files(
         if raw_df.empty:
             raise ExcelProcessingError(f"'{filename}' dosyasında veri bulunamadı.")
 
+        if lower_name.endswith(".xls") and len(raw_df) >= 65536:
+            warnings.append(
+                f"'{filename}' dosyası eski Excel (.xls) 65.536 satır sınırına ulaşmış görünüyor; "
+                "yılın son günleri kesilmiş olabilir. Eksik dönemi 2. dosya alanına ekleyebilir veya "
+                "raporu .xlsx olarak dışa aktarabilirsiniz."
+            )
+
         best_row_idx = -1
         best_cols: Tuple[Optional[int], Optional[int], Optional[int], Optional[int], int] = (
             None,
@@ -306,12 +313,12 @@ def parse_dated_sales_files(
         filenames.append(filename)
         skipped_bad_date = 0
 
-        for _, row in raw_df.iloc[best_row_idx + 1 :].iterrows():
-            barcode = _clean_barcode(row.iloc[barcode_idx]) if barcode_idx is not None else ""
-            product_name = _clean_product_name(row.iloc[name_idx]) if name_idx is not None else ""
+        for row_vals in raw_df.iloc[best_row_idx + 1 :].itertuples(index=False, name=None):
+            barcode = _clean_barcode(row_vals[barcode_idx]) if barcode_idx is not None else ""
+            product_name = _clean_product_name(row_vals[name_idx]) if name_idx is not None else ""
             barcode, product_name = resolve_product_info(product_name, barcode)
-            qty = _parse_stock_value(row.iloc[qty_idx])
-            dt = _parse_date_value(row.iloc[date_idx])
+            qty = _parse_stock_value(row_vals[qty_idx])
+            dt = _parse_date_value(row_vals[date_idx])
 
             norm_name = _normalize_header(product_name)
             if not barcode and not product_name:
@@ -370,10 +377,17 @@ def parse_dated_sales_files(
 
     # 1 yıl kontrolü: en az 11-12 ay veya >= 330 günlük kapsam
     if require_one_year and covered_days < 330 and months_count < 12:
+        xls_hint = ""
+        if any("65.536" in w for w in warnings):
+            xls_hint = (
+                " Not: Yüklediğiniz eski Excel (.xls) dosyası 65.536 satır sınırına ulaştığı için "
+                "yılın son günleri kesilmiş görünüyor. Lütfen raporu .xlsx veya .pdf olarak yükleyin "
+                "ya da eksik ayları 2. dosya alanına ekleyin."
+            )
         raise ExcelProcessingError(
             f"Yüklenen rapor toplam {covered_days} günü ({months_count} ayı) kapsıyor. "
             "Sisteme giriş için en az 1 yıllık (en az 330 gün / 12 ay) tarihli ürün hareketi "
-            "raporu yüklemeniz gerekiyor."
+            f"raporu yüklemeniz gerekiyor.{xls_hint}"
         )
 
     rows = [

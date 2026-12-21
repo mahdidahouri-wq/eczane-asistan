@@ -6,16 +6,20 @@ class Settings:
     """Uygulama yapılandırma ayarları."""
 
     APP_NAME: str = "Eczane Asistan"
-    APP_VERSION: str = "1.2.1"
+    APP_VERSION: str = "1.2.2"
     API_PREFIX: str = "/api"
 
     MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
     ALLOWED_EXTENSIONS: tuple = (".xlsx", ".xls", ".pdf")
 
-    CORS_ORIGINS: List[str] = os.getenv(
-        "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:8080",
-    ).split(",")
+    CORS_ORIGINS: List[str] = [
+        origin.strip().rstrip("/")
+        for origin in os.getenv(
+            "CORS_ORIGINS",
+            "https://eczane-asistan-delta.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:8080",
+        ).split(",")
+        if origin.strip()
+    ]
 
     SECRET_KEY: str = os.getenv("SECRET_KEY", "eczane-asistan-yerel-gizli-anahtar-degistirin")
     ACCESS_TOKEN_EXPIRE_DAYS: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_DAYS", "7"))

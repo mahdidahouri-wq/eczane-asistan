@@ -25,7 +25,14 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
       if (res?.warnings?.length) setWarnings(res.warnings);
       onComplete(res.meta);
     } catch (err) {
-      setError(err.message || "Dosya işlenirken bir hata oluştu.");
+      const msg = err?.message || "";
+      if (/failed to fetch/i.test(msg)) {
+        setError(
+          "Sunucuya ulaşılamadı (bağlantı, CORS veya zaman aşımı). Dosya çok büyükse (.pdf) Excel (.xlsx) olarak dışa aktarıp ya da iki parçaya bölerek yüklemeyi deneyin."
+        );
+      } else {
+        setError(msg || "Dosya işlenirken bir hata oluştu.");
+      }
     } finally {
       setIsUploading(false);
     }
@@ -59,8 +66,8 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
               1. Yıl Ürün Hareketi Raporu (Excel / PDF) <span style={{ color: "#b91c1c" }}>(Zorunlu)</span>
             </div>
             <p className="upload-hint" style={{ margin: "0 0 10px 0" }}>
-              Dosyada <strong>Tarih</strong>, <strong>Ürün Adı / Barkod</strong> ve <strong>Satış Miktarı (Adet)</strong> sütunları
-              bulunmalı; en az 12 ay / 330 gün kapsamalıdır.
+              Dosyada <strong>Tarih</strong>, <strong>Ürün Adı / Barkod</strong> ve <strong>Satış Miktarı (Adet / Mik.)</strong> sütunları
+              bulunmalı; en az 12 ay / 330 gün kapsamalıdır. Bilge Eczanem <em>SATIŞLARA AİT ÜRÜNLER RAPORU</em> desteklenir.
             </p>
             <input
               type="file"
@@ -69,7 +76,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             />
             {year1File && (
               <div style={{ marginTop: "6px", fontSize: "0.85rem", color: "#15803d" }}>
-                Seçilen: <strong>{year1File.name}</strong>
+                Seçilen: <strong>{year1File.name}</strong> ({(year1File.size / (1024 * 1024)).toFixed(1)} MB)
               </div>
             )}
           </div>
@@ -83,11 +90,11 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             }}
           >
             <div style={{ fontWeight: 700, marginBottom: "4px", color: "#0f172a" }}>
-              2. Yıl Ürün Hareketi Raporu (Excel / PDF) <span style={{ color: "#64748b", fontWeight: 500 }}>(Opsiyonel)</span>
+              2. Yıl / Devam Raporu (Excel / PDF) <span style={{ color: "#64748b", fontWeight: 500 }}>(Opsiyonel)</span>
             </div>
             <p className="upload-hint" style={{ margin: "0 0 10px 0" }}>
-              İki yıllık veri yüklerseniz yaz/kış mevsimsellik tahminleri daha da isabetli olur. İsterseniz daha sonra
-              <strong> Satış Hafızası</strong> sekmesinden de ekleyebilirsiniz.
+              Eski <code>.xls</code> dosyası 65.536 satırda kesildiyse yılın devam dosyasını veya daha isabetli
+              mevsimsellik için 2. yıl raporunuzu buraya ekleyebilirsiniz.
             </p>
             <input
               type="file"
@@ -96,7 +103,7 @@ export default function SalesHistoryOnboarding({ user, onComplete, onLogout }) {
             />
             {year2File && (
               <div style={{ marginTop: "6px", fontSize: "0.85rem", color: "#15803d" }}>
-                Seçilen: <strong>{year2File.name}</strong>
+                Seçilen: <strong>{year2File.name}</strong> ({(year2File.size / (1024 * 1024)).toFixed(1)} MB)
               </div>
             )}
           </div>
