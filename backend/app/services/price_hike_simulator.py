@@ -167,6 +167,7 @@ def simulate_price_hike_stock(
     cost_found_any = False
     retail_found_any = False
     stock_found_any = False
+    stock_source = "none"
     data_source = "file"
     effective_period_days = max(1, int(period_days))
     effective_target_days = max(1, int(max_stock_days))
@@ -231,6 +232,7 @@ def simulate_price_hike_stock(
                 retail_found_any = True
             if stock_val is not None:
                 stock_found_any = True
+                stock_source = "file"
 
             key = f"b:{barcode.lower()}" if barcode else f"n:{norm_name}"
             if key not in aggregated:
@@ -286,16 +288,20 @@ def simulate_price_hike_stock(
                 effective_target_days = hist_days
                 data_source = "file+history"
 
-        # Dosyada stok sütunu yoksa kayıtlı günlük stok snapshot'ından doldur
+        # Dosyada stok sütunu yoksa Kardeş Eczaneler stok anlık görüntüsünden doldur
         if not stock_found_any and history_stock_map:
             for key, entry in aggregated.items():
-                bc = str(entry["barcode"]).strip().lower()
+                bc = _clean_barcode(entry["barcode"]).lower()
+                nm_norm = _normalize_header(entry["product_name"])
                 st = history_stock_map.get(key)
                 if st is None and bc and bc != "-":
                     st = history_stock_map.get(f"b:{bc}")
+                if st is None and nm_norm:
+                    st = history_stock_map.get(f"n:{nm_norm}")
                 if st is not None:
                     entry["current_stock"] = float(st)
                     stock_found_any = True
+                    stock_source = "sister_snapshot"
     else:
         # Dosya yüklenmedi → Yıllık Satış Hafızasını kullan
         if not has_history:
@@ -319,6 +325,7 @@ def simulate_price_hike_stock(
             st_val = item.get("current_stock")
             if st_val is not None:
                 stock_found_any = True
+                stock_source = "sister_snapshot"
             key = str(item.get("item_key") or (f"b:{bc.lower()}" if bc != "-" else f"n:{norm_name}"))
             aggregated[key] = {
                 "barcode": bc,
@@ -337,17 +344,26 @@ def simulate_price_hike_stock(
                 )
             raise ExcelProcessingError("Yıllık satış hafızasında pozitif satış kaydı bulunamadı.")
 
-    # Yavaş dönen (aylık satış eşiğinin altındaki) ürünleri KESİN OLARAK ele — sessiz geri dönüş yok!
+    # Birinci tur için min_monthly_sales filtresine uyanlar, kalan bütçe olursa ikinci tur için yavaş dönenler
     filtered_values = []
+    slow_values = []
     skipped_slow_count = 0
     for item in aggregated.values():
         dv = float(item["override_daily_vel"]) if "override_daily_vel" in item else (float(item["total_sold"]) / effective_period_days)
         monthly_sales = dv * 30.0
         if monthly_sales >= float(min_monthly_sales):
             filtered_values.append(item)
+        elif monthly_sales > 0:
+            slow_values.append(item)
+            skipped_slow_count += 1
         else:
             skipped_slow_count += 1
 
+    if not filtered_values and not slow_values:
+        raise ExcelProcessingError(
+            f"Seçilen 'en az {min_monthly_sales:g} kutu/ay' filtresine uyan ürün bulunamadı. "
+            "Lütfen 'Satış Raporu Dönemi' veya 'Min. Aylık Satış Filtresi' değerini kontrol edin."
+        )
     if not filtered_values:
         raise ExcelProcessingError(
             f"Seçilen 'en az {min_monthly_sales:g} kutu/ay' filtresine uyan ürün bulunamadı. "
@@ -375,9 +391,17 @@ def simulate_price_hike_stock(
             filtered_values,
             key=lambda x: (-_candidate_daily_profit(x), -float(x["total_sold"]), str(x["product_name"])),
         )
+        slow_candidates = sorted(
+            slow_values,
+            key=lambda x: (-_candidate_daily_profit(x), -float(x["total_sold"]), str(x["product_name"])),
+        )
     else:
         candidates = sorted(
             filtered_values,
+            key=lambda x: (-float(x["total_sold"]), str(x["product_name"])),
+        )
+        slow_candidates = sorted(
+            slow_values,
             key=lambda x: (-float(x["total_sold"]), str(x["product_name"])),
         )
 
@@ -393,76 +417,96 @@ def simulate_price_hike_stock(
             excluded_set.add(k_clean)
             excluded_set.add(_normalize_header(k_clean))
     excluded_count = 0
+    auto_filled_slow_count = 0
 
-    for entry in candidates:
-        if remaining_budget <= 0:
-            break
+    def _allocate_from(pool, is_slow_fallback: bool = False):
+        nonlocal remaining_budget, total_units, total_gain, skipped_stocked_count, excluded_count, auto_filled_slow_count
+        for entry in pool:
+            if remaining_budget <= 0:
+                break
 
-        bc_low = str(entry["barcode"]).strip().lower()
-        nm_low = str(entry["product_name"]).strip().lower()
-        nm_norm = _normalize_header(entry["product_name"])
-        if (bc_low and bc_low != "-" and bc_low in excluded_set) or (nm_low in excluded_set) or (nm_norm in excluded_set):
-            excluded_count += 1
-            continue
+            bc_low = str(entry["barcode"]).strip().lower()
+            nm_low = str(entry["product_name"]).strip().lower()
+            nm_norm = _normalize_header(entry["product_name"])
+            if (bc_low and bc_low != "-" and bc_low in excluded_set) or (nm_low in excluded_set) or (nm_norm in excluded_set):
+                if not is_slow_fallback:
+                    excluded_count += 1
+                continue
 
-        sold = float(entry["total_sold"])
-        cost_qty = float(entry["cost_qty"])
-        unit_cost = (float(entry["cost_sum"]) / cost_qty) if cost_qty > 0 else float(default_unit_cost)
-        if unit_cost <= 0 or remaining_budget < unit_cost:
-            continue
+            sold = float(entry["total_sold"])
+            cost_qty = float(entry["cost_qty"])
+            unit_cost = (float(entry["cost_sum"]) / cost_qty) if cost_qty > 0 else float(default_unit_cost)
+            if unit_cost <= 0 or remaining_budget < unit_cost:
+                continue
 
-        daily_vel = float(entry["override_daily_vel"]) if "override_daily_vel" in entry else (sold / effective_period_days)
-        target_qty = max(1, math.ceil(daily_vel * effective_target_days))
+            daily_vel = float(entry["override_daily_vel"]) if "override_daily_vel" in entry else (sold / effective_period_days)
+            target_qty = max(1, math.ceil(daily_vel * effective_target_days))
 
-        # Mevcut stok pozitifse hedef adetten düş; yeterli stok varsa önerme!
-        current_stock_raw = entry["current_stock"]
-        current_stock: Optional[float] = float(current_stock_raw) if current_stock_raw is not None else None
-        existing_positive_stock = math.ceil(max(0.0, current_stock)) if current_stock is not None else 0
-        needed_qty = target_qty - existing_positive_stock
+            current_stock_raw = entry["current_stock"]
+            current_stock: Optional[float] = float(current_stock_raw) if current_stock_raw is not None else None
+            existing_positive_stock = math.ceil(max(0.0, current_stock)) if current_stock is not None else 0
+            needed_qty = target_qty - existing_positive_stock
 
-        if needed_qty <= 0:
-            skipped_stocked_count += 1
-            continue
+            if needed_qty <= 0:
+                if not is_slow_fallback:
+                    skipped_stocked_count += 1
+                continue
 
-        affordable_qty = int(remaining_budget // unit_cost)
-        rec_qty = min(needed_qty, affordable_qty)
-        if rec_qty <= 0:
-            continue
+            affordable_qty = int(remaining_budget // unit_cost)
+            rec_qty = min(needed_qty, affordable_qty)
+            if rec_qty <= 0:
+                continue
 
-        retail_qty = float(entry["retail_qty"])
-        unit_sale = (float(entry["retail_sum"]) / retail_qty) if retail_qty > 0 else None
-        post_hike_sale = (
-            round(unit_sale * (1.0 + expected_hike_pct / 100.0), 2)
-            if unit_sale is not None and unit_sale > 0
-            else None
-        )
-
-        allocated = round(rec_qty * unit_cost, 2)
-        if post_hike_sale is not None:
-            gain = round(rec_qty * (post_hike_sale - unit_cost), 2)
-        else:
-            gain = round(allocated * (expected_hike_pct / 100.0), 2)
-        cover_days = round(rec_qty / daily_vel, 1) if daily_vel > 0 else float(effective_target_days)
-
-        remaining_budget = round(remaining_budget - allocated, 2)
-        total_units += rec_qty
-        total_gain += gain
-
-        selected_items.append(
-            HikeSimulationItem(
-                barcode=str(entry["barcode"]),
-                product_name=str(entry["product_name"]),
-                period_sold=round(sold, 2),
-                daily_velocity=round(daily_vel, 2),
-                unit_cost=round(unit_cost, 2),
-                unit_sale_price=round(unit_sale, 2) if unit_sale is not None else None,
-                post_hike_sale_price=post_hike_sale,
-                current_stock=round(current_stock, 2) if current_stock is not None else None,
-                recommended_qty=rec_qty,
-                allocated_budget=allocated,
-                estimated_gain=gain,
-                days_of_cover=cover_days,
+            retail_qty = float(entry["retail_qty"])
+            unit_sale = (float(entry["retail_sum"]) / retail_qty) if retail_qty > 0 else None
+            post_hike_sale = (
+                round(unit_sale * (1.0 + expected_hike_pct / 100.0), 2)
+                if unit_sale is not None and unit_sale > 0
+                else None
             )
+
+            allocated = round(rec_qty * unit_cost, 2)
+            if post_hike_sale is not None:
+                gain = round(rec_qty * (post_hike_sale - unit_cost), 2)
+            else:
+                gain = round(allocated * (expected_hike_pct / 100.0), 2)
+            cover_days = round(rec_qty / daily_vel, 1) if daily_vel > 0 else float(effective_target_days)
+
+            remaining_budget = round(remaining_budget - allocated, 2)
+            total_units += rec_qty
+            total_gain += gain
+            if is_slow_fallback:
+                auto_filled_slow_count += 1
+
+            selected_items.append(
+                HikeSimulationItem(
+                    barcode=str(entry["barcode"]),
+                    product_name=str(entry["product_name"]),
+                    period_sold=round(sold, 2),
+                    daily_velocity=round(daily_vel, 2),
+                    unit_cost=round(unit_cost, 2),
+                    unit_sale_price=round(unit_sale, 2) if unit_sale is not None else None,
+                    post_hike_sale_price=post_hike_sale,
+                    current_stock=round(current_stock, 2) if current_stock is not None else None,
+                    recommended_qty=rec_qty,
+                    allocated_budget=allocated,
+                    estimated_gain=gain,
+                    days_of_cover=cover_days,
+                )
+            )
+
+    _allocate_from(candidates, is_slow_fallback=False)
+    # Çok ürün çıkarıldığında veya uygun ürünler stok tavanına ulaştığında kalan bütçeyi
+    # hariç tutulmamış ve satışı olan diğer ürünlere otomatik dağıt (asla çıkarılanları geri eklemez).
+    if remaining_budget >= max(1.0, float(default_unit_cost)) and slow_candidates:
+        _allocate_from(slow_candidates, is_slow_fallback=True)
+        skipped_slow_count = max(0, skipped_slow_count - auto_filled_slow_count)
+
+    budget_shortfall_reason = None
+    if remaining_budget > max(1000.0, float(default_unit_cost) * 5):
+        budget_shortfall_reason = (
+            "Hariç tutulmamış ve satışı olan tüm uygun ürünler seçili stok tavanına ulaştığı için "
+            "kalan bütçe daha fazla ürüne dağıtılamadı."
         )
 
     used_budget = round(budget_tl - remaining_budget, 2)
@@ -484,6 +528,9 @@ def simulate_price_hike_stock(
         excluded_count=excluded_count,
         data_source=data_source,
         target_months=clean_months,
+        auto_filled_slow_count=auto_filled_slow_count,
+        budget_shortfall_reason=budget_shortfall_reason,
+        stock_source=stock_source,
     )
 
     return HikeSimulationResponse(summary=summary, items=selected_items)

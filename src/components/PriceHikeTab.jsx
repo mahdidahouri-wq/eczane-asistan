@@ -743,8 +743,19 @@ export default function PriceHikeTab() {
                 {summary.sale_price_column_detected
                   ? " ve zam sonrası satış fiyatı farkından hesaplandı"
                   : " (satış fiyatı sütunu bulunamadığı için maliyet üzerinden tahmin edildi)"}
-                {summary.stock_column_detected ? " • Mevcut stok düşüldü" : ""}
+                {summary.stock_source === "sister_snapshot"
+                  ? " • Güncel stok: Kardeş Eczaneler verisinden düşüldü"
+                  : summary.stock_source === "file"
+                  ? " • Güncel stok: Yüklenen dosyadan düşüldü"
+                  : summary.stock_column_detected
+                  ? " • Mevcut stok düşüldü"
+                  : summary.data_source === "annual_history"
+                  ? " • Kardeş Eczaneler stoğu bulunamadığı için stok düşülmedi"
+                  : ""}
                 {summary.skipped_stocked_count > 0 ? ` • Stoktaki ${summary.skipped_stocked_count} ürün atlandı` : ""}
+                {summary.auto_filled_slow_count > 0
+                  ? ` • Kalan bütçe için yavaş dönen ${summary.auto_filled_slow_count} ürün eklendi`
+                  : ""}
                 {summary.skipped_slow_count > 0 ? ` • Yavaş giden ${summary.skipped_slow_count} ürün elendi` : ""}
                 {summary.excluded_count > 0 ? ` • ${summary.excluded_count} ürün çıkarıldı` : ""}
               </span>
@@ -769,6 +780,12 @@ export default function PriceHikeTab() {
               </button>
             </div>
           </div>
+
+          {summary.budget_shortfall_reason && (
+            <div className="alert alert-warning" role="status" style={{ marginBottom: "14px" }}>
+              <strong>Bilgi:</strong> {summary.budget_shortfall_reason}
+            </div>
+          )}
 
           {excludedItems.length > 0 && (
             <div

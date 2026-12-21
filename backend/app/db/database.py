@@ -1794,12 +1794,14 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
         ).fetchall()
         stock_rows = conn.execute(
             """
-            SELECT item_key, barcode, stock
+            SELECT item_key, barcode, product_name, stock
             FROM pharmacy_stock_snapshot
             WHERE pharmacy_id = ?
             """,
             (pharmacy_id,),
         ).fetchall()
+
+    from app.services.excel_parser import _clean_barcode, _normalize_header
 
     stock_map: dict = {}
     for sr in stock_rows:
@@ -1808,11 +1810,14 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
         except Exception:
             continue
         ik = str(sr["item_key"] or "").strip()
-        bc = str(sr["barcode"] or "").strip().lower()
+        bc = _clean_barcode(sr["barcode"]) if sr["barcode"] else ""
+        pn_norm = _normalize_header(sr["product_name"]) if sr["product_name"] else ""
         if ik:
             stock_map[ik] = st
         if bc and bc != "-":
-            stock_map[f"b:{bc}"] = st
+            stock_map[f"b:{bc.lower()}"] = st
+        if pn_norm:
+            stock_map[f"n:{pn_norm}"] = st
 
     if not sales_rows:
         return {
@@ -1882,9 +1887,13 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
         if sold_val <= 0:
             continue
         bc = g["barcode"]
+        bc_clean = _clean_barcode(bc) if bc and bc != "-" else ""
+        pn_norm = _normalize_header(g["product_name"]) if g["product_name"] else ""
         stock_val = stock_map.get(ik)
-        if stock_val is None and bc and bc != "-":
-            stock_val = stock_map.get(f"b:{bc.lower()}")
+        if stock_val is None and bc_clean and bc_clean != "-":
+            stock_val = stock_map.get(f"b:{bc_clean.lower()}")
+        if stock_val is None and pn_norm:
+            stock_val = stock_map.get(f"n:{pn_norm}")
         entry = {
             "item_key": ik,
             "barcode": bc,

@@ -130,6 +130,9 @@ class HikeSimulationSummary(BaseModel):
     excluded_count: int = 0
     data_source: str = "file"
     target_months: List[int] = Field(default_factory=list)
+    auto_filled_slow_count: int = 0
+    budget_shortfall_reason: Optional[str] = None
+    stock_source: str = "none"
 
 
 class HikeSimulationResponse(BaseModel):
