@@ -65,10 +65,11 @@ export async function simulatePriceHike(
   defaultUnitCost,
   strategy = "velocity",
   minMonthlySales = 3,
-  excludedItems = []
+  excludedItems = [],
+  targetMonths = []
 ) {
   const formData = new FormData();
-  formData.append("file", file);
+  if (file) formData.append("file", file);
   formData.append("period_days", String(periodDays));
   formData.append("budget_tl", String(budgetTl));
   formData.append("expected_hike_pct", String(expectedHikePct));
@@ -77,6 +78,7 @@ export async function simulatePriceHike(
   formData.append("strategy", strategy);
   formData.append("min_monthly_sales", String(minMonthlySales));
   formData.append("excluded_items", JSON.stringify(excludedItems || []));
+  formData.append("target_months", JSON.stringify(targetMonths || []));
 
   const response = await fetch(`${API_BASE}/stock/simulate-hike`, {
     method: "POST",

@@ -41,6 +41,29 @@ function _recomputeResult(prevResult, nextItems, excludedCount) {
   };
 }
 
+
+const MONTH_OPTIONS = [
+  { num: 1, short: "Oca", label: "Ocak" },
+  { num: 2, short: "Şub", label: "Şubat" },
+  { num: 3, short: "Mar", label: "Mart" },
+  { num: 4, short: "Nis", label: "Nisan" },
+  { num: 5, short: "May", label: "Mayıs" },
+  { num: 6, short: "Haz", label: "Haziran" },
+  { num: 7, short: "Tem", label: "Temmuz" },
+  { num: 8, short: "Ağu", label: "Ağustos" },
+  { num: 9, short: "Eyl", label: "Eylül" },
+  { num: 10, short: "Eki", label: "Ekim" },
+  { num: 11, short: "Kas", label: "Kasım" },
+  { num: 12, short: "Ara", label: "Aralık" },
+];
+const MONTH_LABEL_MAP = Object.fromEntries(MONTH_OPTIONS.map((m) => [m.num, m.short]));
+const SEASON_PRESETS = [
+  { label: "Kış", months: [12, 1, 2] },
+  { label: "İlkbahar", months: [3, 4, 5] },
+  { label: "Yaz", months: [6, 7, 8] },
+  { label: "Sonbahar", months: [9, 10, 11] },
+];
+
 export default function PriceHikeTab() {
   const inputRef = useRef(null);
   const [periodDays, setPeriodDays] = useState(90);
@@ -72,6 +95,7 @@ export default function PriceHikeTab() {
   const [lastFile, setLastFile] = useState(null);
   const [excludedItems, setExcludedItems] = useState([]);
   const [excludedLabels, setExcludedLabels] = useState({});
+  const [targetMonths, setTargetMonths] = useState([]);
 
   const [dragActive, setDragActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -99,6 +123,9 @@ export default function PriceHikeTab() {
           if (Array.isArray(data.params.excluded_items)) {
             setExcludedItems(data.params.excluded_items);
           }
+          if (Array.isArray(data.params.target_months)) {
+            setTargetMonths(data.params.target_months.map(Number).filter((m) => m >= 1 && m <= 12));
+          }
         }
       })
       .catch(() => {});
@@ -110,13 +137,22 @@ export default function PriceHikeTab() {
   const formatTl = (val) =>
     new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 }).format(val || 0);
 
-  const runSimulation = async (file, nextExcluded) => {
-    if (!file || isLoading) return;
+  const toggleMonth = (monthNum) => {
+    setTargetMonths((prev) =>
+      prev.includes(monthNum)
+        ? prev.filter((m) => m !== monthNum)
+        : [...prev, monthNum].sort((a, b) => a - b)
+    );
+  };
+
+  const runSimulation = async (file, nextExcluded, monthsOverride = null) => {
+    if (isLoading) return;
+    const activeMonths = monthsOverride !== null ? monthsOverride : targetMonths;
     setError("");
     setIsLoading(true);
     try {
       const data = await simulatePriceHike(
-        file,
+        file || null,
         periodDays,
         budgetTl,
         expectedHikePct,
@@ -124,7 +160,8 @@ export default function PriceHikeTab() {
         defaultUnitCost,
         strategy,
         minMonthlySales,
-        nextExcluded
+        nextExcluded,
+        activeMonths
       );
       setResult(data);
       setSavedAt(new Date().toISOString());
@@ -133,6 +170,14 @@ export default function PriceHikeTab() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleRunWithHistory = async () => {
+    if (isLoading) return;
+    setLastFile(null);
+    setExcludedItems([]);
+    setExcludedLabels({});
+    await runSimulation(null, []);
   };
 
   const handleFile = async (file) => {
@@ -150,18 +195,18 @@ export default function PriceHikeTab() {
     setExcludedItems(nextExcluded);
     setExcludedLabels((prev) => ({ ...prev, [key]: item.product_name }));
 
-    // Çıkarılan ürünü beklemeden listeden düşür
     if (result) {
       const filteredItems = result.items.filter((it) => !_matchesExcluded(it, nextExcluded));
       setResult(_recomputeResult(result, filteredItems, nextExcluded.length));
     }
 
-    if (lastFile) {
+    const useHistoryOnly = !lastFile && result?.summary?.data_source === "annual_history";
+    if (lastFile || useHistoryOnly) {
       setError("");
       setIsLoading(true);
       try {
         const data = await simulatePriceHike(
-          lastFile,
+          lastFile || null,
           periodDays,
           budgetTl,
           expectedHikePct,
@@ -169,9 +214,9 @@ export default function PriceHikeTab() {
           defaultUnitCost,
           strategy,
           minMonthlySales,
-          nextExcluded
+          nextExcluded,
+          targetMonths
         );
-        // Backend henüz eski sürümdeyse veya eşleşmeyen satır varsa istemci tarafında da temizle
         const cleanItems = (data.items || []).filter((it) => !_matchesExcluded(it, nextExcluded));
         const finalData =
           cleanItems.length !== (data.items || []).length
@@ -187,7 +232,7 @@ export default function PriceHikeTab() {
     } else {
       const freed = Number(item.allocated_budget || 0);
       setError(
-        `${item.product_name} listeden çıkarıldı (${formatTl(freed)} serbest kaldı). Bu tutarın sıradaki ürünlere otomatik dağıtılması için Excel / PDF dosyasını bir kez daha seçin.`
+        `${item.product_name} listeden çıkarıldı (${formatTl(freed)} serbest kaldı). Kalan bütçeyi yeniden dağıtmak için 'Yıllık Satış Hafızasıyla Hesapla'ya tıklayın veya dosyayı yeniden seçin.`
       );
     }
   };
@@ -195,16 +240,16 @@ export default function PriceHikeTab() {
   const handleRestoreItem = async (key) => {
     const nextExcluded = excludedItems.filter((k) => k !== key);
     setExcludedItems(nextExcluded);
-    if (lastFile) {
-      await runSimulation(lastFile, nextExcluded);
+    if (lastFile || result?.summary?.data_source === "annual_history") {
+      await runSimulation(lastFile || null, nextExcluded);
     }
   };
 
   const handleRestoreAll = async () => {
     setExcludedItems([]);
     setExcludedLabels({});
-    if (lastFile) {
-      await runSimulation(lastFile, []);
+    if (lastFile || result?.summary?.data_source === "annual_history") {
+      await runSimulation(lastFile || null, []);
     }
   };
 
@@ -521,6 +566,94 @@ export default function PriceHikeTab() {
           )}
         </div>
 
+
+        <div
+          style={{
+            marginBottom: "16px",
+            padding: "12px 14px",
+            borderRadius: "10px",
+            border: "1px solid var(--border)",
+            background: "var(--bg)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+            <div>
+              <strong style={{ fontSize: "0.9rem", color: "var(--navy)" }}>
+                Sipariş Verilecek Aylar (Opsiyonel)
+              </strong>
+              <span className="card-hint" style={{ display: "block", marginTop: "2px" }}>
+                Ay seçerseniz mal alımı, yıllık satış hafızasındaki o ayların hareketine göre önerilir.
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              {SEASON_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setTargetMonths([...preset.months].sort((a, b) => a - b))}
+                  disabled={isLoading}
+                  style={{
+                    fontSize: "0.75rem",
+                    padding: "4px 9px",
+                    borderRadius: "999px",
+                    border: "1px solid var(--border)",
+                    background: "var(--white)",
+                    color: "var(--text)",
+                    cursor: "pointer",
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+              {targetMonths.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTargetMonths([])}
+                  disabled={isLoading}
+                  style={{
+                    fontSize: "0.75rem",
+                    padding: "4px 9px",
+                    borderRadius: "999px",
+                    border: "1px solid #fca5a5",
+                    background: "var(--red-soft)",
+                    color: "#dc2626",
+                    cursor: "pointer",
+                  }}
+                >
+                  Temizle
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {MONTH_OPTIONS.map((m) => {
+              const active = targetMonths.includes(m.num);
+              return (
+                <button
+                  key={m.num}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleMonth(m.num)}
+                  disabled={isLoading}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "8px",
+                    fontSize: "0.82rem",
+                    fontWeight: active ? 700 : 500,
+                    border: `1.5px solid ${active ? "var(--navy)" : "var(--border)"}`,
+                    background: active ? "var(--navy)" : "var(--white)",
+                    color: active ? "#ffffff" : "var(--text)",
+                    cursor: "pointer",
+                  }}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div
           className={`upload-zone ${dragActive ? "drag-active" : ""} ${isLoading ? "disabled" : ""}`}
           onDragEnter={(e) => {
@@ -556,20 +689,38 @@ export default function PriceHikeTab() {
             {isLoading ? "Simülasyon Hesaplanıyor..." : "Satış Raporu Excel / PDF Dosyasını Yükleyin"}
           </h2>
           <p className="upload-subtitle">
-            Excel / PDF dosyasında Alış/Birim Fiyat sütunu varsa otomatik kullanılır; yoksa yukarıdaki varsayılan maliyet baz alınır.
+            Dosya yüklerseniz yüklenen rapor okunur; dosya yüklemezseniz kayıtlı yıllık satış hafızası (varsa güncel stokla) otomatik kullanılır.
           </p>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={isLoading}
-            onClick={(e) => {
-              e.stopPropagation();
-              inputRef.current?.click();
-            }}
-          >
-            {isLoading ? "Hesaplanıyor..." : "Excel / PDF Seç ve Simüle Et"}
-          </button>
+          <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={isLoading}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleRunWithHistory();
+              }}
+            >
+              {isLoading ? "Hesaplanıyor..." : "Yıllık Satış Hafızasıyla Hesapla"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={isLoading}
+              onClick={(e) => {
+                e.stopPropagation();
+                inputRef.current?.click();
+              }}
+              style={{
+                background: "var(--white)",
+                color: "var(--navy)",
+                border: "1.5px solid var(--navy)",
+              }}
+            >
+              {isLoading ? "Hesaplanıyor..." : "Excel / PDF Seç ve Simüle Et"}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -579,6 +730,15 @@ export default function PriceHikeTab() {
             <div>
               <h2 className="table-title">Önerilen Zam Öncesi Stok Planı</h2>
               <span className="card-hint">
+                {summary.data_source === "annual_history"
+                  ? "Kaynak: Yıllık Satış Hafızası"
+                  : summary.data_source === "file+history"
+                  ? "Kaynak: Yüklenen Rapor + Yıllık Hafıza"
+                  : "Kaynak: Yüklenen Rapor"}
+                {Array.isArray(summary.target_months) && summary.target_months.length > 0
+                  ? ` • Aylar: ${summary.target_months.map((m) => MONTH_LABEL_MAP[m] || m).join(", ")}`
+                  : ""}
+                {" • "}
                 {summary.cost_column_detected ? "Gerçek alış maliyeti" : `Varsayılan ${defaultUnitCost} TL maliyet`}
                 {summary.sale_price_column_detected
                   ? " ve zam sonrası satış fiyatı farkından hesaplandı"

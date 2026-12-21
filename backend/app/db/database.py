@@ -1774,3 +1774,134 @@ def get_annual_sales_summary(
         },
         "items": items[:limit],
     }
+
+
+def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]] = None) -> dict:
+    """
+    Zam simülatörü için eczanenin yıllık satış hafızasını (pharmacy_monthly_sales)
+    ve varsa güncel stok anlık görüntüsünü (pharmacy_stock_snapshot) döndürür.
+    target_months verilirse (ör. [1, 2, 3]) o ayların geçmiş ortalama satışlarını hesaplar.
+    """
+    selected = sorted({int(m) for m in (target_months or []) if 1 <= int(m) <= 12})
+    with get_connection() as conn:
+        sales_rows = conn.execute(
+            """
+            SELECT item_key, year_month, barcode, product_name, qty_sold
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+        stock_rows = conn.execute(
+            """
+            SELECT item_key, barcode, stock
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    stock_map: dict = {}
+    for sr in stock_rows:
+        try:
+            st = float(sr["stock"])
+        except Exception:
+            continue
+        ik = str(sr["item_key"] or "").strip()
+        bc = str(sr["barcode"] or "").strip().lower()
+        if ik:
+            stock_map[ik] = st
+        if bc and bc != "-":
+            stock_map[f"b:{bc}"] = st
+
+    if not sales_rows:
+        return {
+            "has_history": False,
+            "items": {},
+            "stock_map": stock_map,
+            "months_count": 0,
+            "target_months": selected,
+            "effective_days": max(30, len(selected) * 30) if selected else 30,
+        }
+
+    # (item_key, month_num) bazında çok yıllı ortalama
+    grouped: dict = {}
+    all_year_months = set()
+    for r in sales_rows:
+        ym = str(r["year_month"] or "")
+        if len(ym) < 7 or "-" not in ym:
+            continue
+        try:
+            m_num = int(ym[5:7])
+            qty = float(r["qty_sold"] or 0.0)
+        except Exception:
+            continue
+        if not (1 <= m_num <= 12) or qty <= 0:
+            continue
+        all_year_months.add(ym)
+        ik = str(r["item_key"] or "").strip()
+        if not ik:
+            continue
+        if ik not in grouped:
+            grouped[ik] = {
+                "item_key": ik,
+                "barcode": str(r["barcode"] or "-").strip() or "-",
+                "product_name": str(r["product_name"] or "").strip(),
+                "month_sums": {},
+                "month_years": {},
+            }
+        g = grouped[ik]
+        if g["barcode"] == "-" and str(r["barcode"] or "-") != "-":
+            g["barcode"] = str(r["barcode"]).strip()
+        if not g["product_name"] and str(r["product_name"] or "").strip():
+            g["product_name"] = str(r["product_name"]).strip()
+        g["month_sums"][m_num] = g["month_sums"].get(m_num, 0.0) + qty
+        g["month_years"].setdefault(m_num, set()).add(ym)
+
+    months_seen_nums = {int(ym[5:7]) for ym in all_year_months if len(ym) >= 7}
+    if selected:
+        effective_months = len(selected)
+        effective_days = effective_months * 30
+    else:
+        effective_months = max(1, len(months_seen_nums))
+        effective_days = effective_months * 30
+
+    items_map: dict = {}
+    for ik, g in grouped.items():
+        if selected:
+            sold_val = sum(
+                g["month_sums"][m] / max(1, len(g["month_years"].get(m, ())))
+                for m in selected
+                if m in g["month_sums"]
+            )
+        else:
+            sold_val = sum(
+                g["month_sums"][m] / max(1, len(g["month_years"].get(m, ())))
+                for m in g["month_sums"]
+            )
+        if sold_val <= 0:
+            continue
+        bc = g["barcode"]
+        stock_val = stock_map.get(ik)
+        if stock_val is None and bc and bc != "-":
+            stock_val = stock_map.get(f"b:{bc.lower()}")
+        entry = {
+            "item_key": ik,
+            "barcode": bc,
+            "product_name": g["product_name"] or bc,
+            "period_sold": round(sold_val, 2),
+            "current_stock": stock_val,
+        }
+        items_map[ik] = entry
+        if bc and bc != "-":
+            items_map[f"b:{bc.lower()}"] = entry
+
+    return {
+        "has_history": True,
+        "items": items_map,
+        "unique_items": list({id(v): v for v in items_map.values()}.values()),
+        "stock_map": stock_map,
+        "months_count": len(all_year_months),
+        "target_months": selected,
+        "effective_days": effective_days,
+    }

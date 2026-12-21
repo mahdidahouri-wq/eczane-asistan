@@ -128,6 +128,8 @@ class HikeSimulationSummary(BaseModel):
     skipped_slow_count: int = 0
     skipped_stocked_count: int = 0
     excluded_count: int = 0
+    data_source: str = "file"
+    target_months: List[int] = Field(default_factory=list)
 
 
 class HikeSimulationResponse(BaseModel):

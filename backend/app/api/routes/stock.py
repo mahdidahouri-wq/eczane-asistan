@@ -10,6 +10,7 @@ from app.core.exceptions import ExcelProcessingError
 from app.db.database import (
     add_ignored_product,
     delete_hike_simulation,
+    get_hike_history_source,
     get_hike_simulation,
     save_hike_simulation,
     dismiss_threshold_suggestion,
@@ -175,7 +176,7 @@ async def analyze_sales_file(
 
 @router.post("/simulate-hike", response_model=HikeSimulationResponse)
 async def simulate_hike(
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
     period_days: int = Form(90),
     budget_tl: float = Form(100000.0),
     expected_hike_pct: float = Form(25.0),
@@ -184,18 +185,27 @@ async def simulate_hike(
     strategy: str = Form("velocity"),
     min_monthly_sales: float = Form(3.0),
     excluded_items: str = Form("[]"),
+    target_months: str = Form("[]"),
     current_user: dict = Depends(get_current_user),
 ):
-    """İlaç zammı öncesi bütçeyi en hızlı dönen ürünlere dağıtarak akıllı stok planı oluşturur."""
-    filename = file.filename or "satis_raporu"
-    _validate_excel_filename(filename)
-
+    """
+    İlaç zammı öncesi bütçeyi en hızlı dönen ürünlere dağıtarak akıllı stok planı oluşturur.
+    - Dosya yüklenirse yüklenen Excel / PDF raporunu kullanır.
+    - Dosya yüklenmezse yıllık satış hafızasını (pharmacy_monthly_sales) kullanır.
+    - target_months verilirse (ör. [1, 2, 3]) o ayların hareketine göre mal alımı önerir.
+    """
     if budget_tl <= 0:
         raise HTTPException(status_code=400, detail="Bütçe tutarı 0'dan büyük olmalıdır.")
     if expected_hike_pct <= 0 or expected_hike_pct > 200:
         raise HTTPException(status_code=400, detail="Beklenen zam oranı %1 ile %200 arasında olmalıdır.")
 
-    content = await file.read()
+    content: Optional[bytes] = None
+    filename = "Yıllık Satış Hafızası"
+    if file is not None and file.filename:
+        filename = file.filename
+        _validate_excel_filename(filename)
+        content = await file.read()
+
     try:
         clean_strategy = "profit" if strategy == "profit" else "velocity"
         try:
@@ -205,6 +215,21 @@ async def simulate_hike(
         except Exception:
             parsed_excluded = []
         clean_excluded = [str(x).strip() for x in parsed_excluded if str(x).strip()]
+
+        try:
+            parsed_months = json.loads(target_months) if target_months else []
+            if not isinstance(parsed_months, list):
+                parsed_months = []
+        except Exception:
+            parsed_months = []
+        clean_months = sorted({int(m) for m in parsed_months if str(m).isdigit() and 1 <= int(m) <= 12})
+
+        history_source = None
+        if content is None or clean_months:
+            history_source = get_hike_history_source(current_user["pharmacy_id"], clean_months)
+        else:
+            # Dosya yüklendiğinde stok sütunu yoksa snapshot'tan doldurabilmek için hafif stok bilgisi de alınabilir
+            history_source = get_hike_history_source(current_user["pharmacy_id"], None)
 
         sim_result = simulate_price_hike_stock(
             file_bytes=content,
@@ -217,6 +242,8 @@ async def simulate_hike(
             strategy=clean_strategy,
             min_monthly_sales=max(0.0, float(min_monthly_sales)),
             excluded_keys=clean_excluded,
+            target_months=clean_months,
+            history_source=history_source,
         )
         try:
             saved_payload = {
@@ -229,6 +256,8 @@ async def simulate_hike(
                     "strategy": clean_strategy,
                     "min_monthly_sales": max(0.0, float(min_monthly_sales)),
                     "excluded_items": clean_excluded,
+                    "target_months": clean_months,
+                    "data_source": sim_result.summary.data_source,
                 },
                 "result": sim_result.model_dump(),
             }
