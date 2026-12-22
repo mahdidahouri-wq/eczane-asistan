@@ -319,3 +319,35 @@ export async function deleteLatestSeasonalAnalysis() {
 export async function downloadSeasonalExcel(items) {
   return _downloadExcel("/stock/export-seasonal", { items }, "eczane_mevsimsel_analiz.xlsx");
 }
+
+export async function analyzePreseasonInvestment({
+  file = null,
+  season = "winter",
+  budgetTl = 150000,
+  expectedHikePct = 20,
+  coverageDays = 90,
+  defaultUnitCost = 120,
+  minMonthlySales = 3,
+  minPeakRatio = 1.25,
+} = {}) {
+  const formData = new FormData();
+  if (file) formData.append("file", file);
+  formData.append("season", season);
+  formData.append("budget_tl", String(budgetTl));
+  formData.append("expected_hike_pct", String(expectedHikePct));
+  formData.append("coverage_days", String(coverageDays));
+  formData.append("default_unit_cost", String(defaultUnitCost));
+  formData.append("min_monthly_sales", String(minMonthlySales));
+  formData.append("min_peak_ratio", String(minPeakRatio));
+
+  const response = await fetch(`${API_BASE}/stock/preseason-investment`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+  if (!response.ok) {
+    await _handleError(response, "Sezon öncesi yatırım analizi yapılırken hata oluştu.");
+  }
+  return response.json();
+}
+

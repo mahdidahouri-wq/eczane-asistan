@@ -6,6 +6,7 @@ import {
   simulatePriceHike,
 } from "../api/stockApi";
 import AlternativeReturnPanel from "./AlternativeReturnPanel";
+import PreSeasonPanel from "./PreSeasonPanel";
 
 function _itemExcludeKey(item) {
   const bc = (item.barcode || "").trim();
@@ -388,9 +389,29 @@ export default function PriceHikeTab() {
             </span>
           )}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === "preseason"}
+          onClick={() => setActiveSection("preseason")}
+          style={{
+            padding: "9px 16px",
+            borderRadius: "10px",
+            border: `1.5px solid ${activeSection === "preseason" ? "var(--navy)" : "var(--border)"}`,
+            background: activeSection === "preseason" ? "var(--navy)" : "var(--white)",
+            color: activeSection === "preseason" ? "#ffffff" : "var(--text)",
+            fontWeight: 700,
+            fontSize: "0.9rem",
+            cursor: "pointer",
+          }}
+        >
+          Sezon Öncesi Fırsatlar
+        </button>
       </div>
 
-      {activeSection === "comparison" ? (
+      {activeSection === "preseason" ? (
+        <PreSeasonPanel />
+      ) : activeSection === "comparison" ? (
         <AlternativeReturnPanel
           summary={summary}
           budgetTl={budgetTl}

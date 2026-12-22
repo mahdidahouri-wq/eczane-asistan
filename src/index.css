@@ -859,3 +859,218 @@ tbody tr:last-child td {
   color: #fcd34d;
   border: 1px solid #854d0e;
 }
+
+/* ========== Mobile-Friendly & Responsive Polish ========== */
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.header {
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.footer {
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+.month-grid-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  .tab-bar {
+    flex-direction: row !important;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 6px;
+    margin-bottom: 16px;
+  }
+
+  .tab-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 9px 14px;
+    font-size: 0.86rem;
+    min-height: 40px;
+  }
+
+  .sales-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .control-group {
+    width: 100%;
+  }
+
+  .control-group select,
+  .control-group input[type="number"],
+  .control-group input[type="text"],
+  .search-input,
+  .form-field input {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
+    min-height: 42px;
+  }
+
+  .month-grid-12 {
+    min-width: 520px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header {
+    padding: max(12px, env(safe-area-inset-top)) 12px 12px;
+  }
+
+  .header-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .brand {
+    gap: 10px;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-title {
+    font-size: 1.02rem;
+  }
+
+  .brand-subtitle {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .header-actions {
+    width: 100%;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+
+  .pwa-install-btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+    min-height: 36px;
+  }
+
+  .main-content {
+    padding: 12px 10px 32px;
+  }
+
+  .panel {
+    padding: 14px 12px;
+    margin-bottom: 14px;
+  }
+
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .summary-card {
+    padding: 12px 12px;
+    gap: 4px;
+  }
+
+  .card-label {
+    font-size: 0.76rem;
+  }
+
+  .card-value {
+    font-size: 1.45rem;
+  }
+
+  .card-hint {
+    font-size: 0.7rem;
+  }
+
+  .upload-zone {
+    padding: 20px 14px;
+  }
+
+  .upload-title {
+    font-size: 0.96rem;
+  }
+
+  .upload-subtitle {
+    font-size: 0.82rem;
+  }
+
+  .btn {
+    padding: 10px 14px;
+    font-size: 0.88rem;
+    min-height: 42px;
+  }
+
+  .action-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .action-buttons {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .action-buttons .btn {
+    width: 100%;
+    flex: none;
+  }
+
+  .table-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  table {
+    font-size: 0.82rem;
+  }
+
+  thead th,
+  tbody td {
+    padding: 9px 10px;
+  }
+
+  .auth-card {
+    padding: 18px 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .summary-grid {
+    grid-template-columns: 1fr !important;
+  }
+}

@@ -174,16 +174,22 @@ export default function AnnualHistoryTab({ onStatusChange }) {
                   Eczane Geneli Aylık Ortalama Kutu Satışı
                 </div>
                 <div
+                  className="month-grid-scroll"
+                  style={{
+                    padding: "8px",
+                    borderRadius: "10px",
+                    background: "var(--bg)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                <div
+                  className="month-grid-12"
                   style={{
                     display: "grid",
                     gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
                     gap: "6px",
                     alignItems: "end",
                     height: "96px",
-                    padding: "8px",
-                    borderRadius: "10px",
-                    background: "var(--bg)",
-                    border: "1px solid var(--border)",
                   }}
                 >
                   {monthlyTotals.map((m) => {
@@ -206,6 +212,7 @@ export default function AnnualHistoryTab({ onStatusChange }) {
                       </div>
                     );
                   })}
+                </div>
                 </div>
               </div>
             )}

@@ -11,6 +11,7 @@ from app.db.database import (
     add_ignored_product,
     delete_hike_simulation,
     get_hike_history_source,
+    get_preseason_history_source,
     get_hike_simulation,
     save_hike_simulation,
     dismiss_threshold_suggestion,
@@ -54,6 +55,7 @@ from app.services.excel_exporter import (
 )
 from app.services.excel_parser import parse_stock_excel
 from app.services.price_hike_simulator import simulate_price_hike_stock
+from app.services.preseason_investment import analyze_preseason_investment
 from app.services.seasonal_analyzer import analyze_seasonal_sales
 from app.services.runout_analyzer import analyze_runout_countdown
 from app.services.sales_analyzer import analyze_and_merge_sales, analyze_standalone_sales
@@ -638,3 +640,61 @@ async def export_seasonal_excel(payload: ExportSeasonalRequest):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="eczane_mevsimsel_analiz.xlsx"'},
     )
+
+@router.post("/preseason-investment")
+async def preseason_investment_opportunities(
+    file: Optional[UploadFile] = File(None),
+    season: str = Form("winter"),
+    budget_tl: float = Form(150000.0),
+    expected_hike_pct: float = Form(20.0),
+    coverage_days: int = Form(90),
+    default_unit_cost: float = Form(120.0),
+    min_monthly_sales: float = Form(3.0),
+    min_peak_ratio: float = Form(1.25),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Sezon Öncesi Yatırım Fırsatları.
+    - Dosya yüklenirse dosyadan hesaplar.
+    - Dosya yüklenmezse yıllık satış hafızasını kullanır ve güncel stoğu Kardeş Eczaneler verisinden çeker.
+    """
+    try:
+        if file is not None and file.filename:
+            _validate_excel_filename(file.filename)
+            content = await file.read()
+            max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+            if len(content) > max_bytes:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Dosya boyutu çok büyük. Maksimum {settings.MAX_UPLOAD_SIZE_MB} MB izin verilir.",
+                )
+            return analyze_preseason_investment(
+                season=season,
+                file_bytes=content,
+                filename=file.filename,
+                budget_tl=budget_tl,
+                expected_hike_pct=expected_hike_pct,
+                coverage_days=coverage_days,
+                default_unit_cost=default_unit_cost,
+                min_monthly_sales=min_monthly_sales,
+                min_peak_ratio=min_peak_ratio,
+            )
+
+        history_source = get_preseason_history_source(current_user["pharmacy_id"])
+        return analyze_preseason_investment(
+            season=season,
+            file_bytes=None,
+            filename="Yıllık Satış Hafızası",
+            budget_tl=budget_tl,
+            expected_hike_pct=expected_hike_pct,
+            coverage_days=coverage_days,
+            default_unit_cost=default_unit_cost,
+            min_monthly_sales=min_monthly_sales,
+            min_peak_ratio=min_peak_ratio,
+            history_source=history_source,
+        )
+    except HTTPException:
+        raise
+    except (ValueError, ExcelProcessingError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+

@@ -392,7 +392,7 @@ export default function App() {
 
                 <section className="panel" aria-label="Dosya Yükleme ve İşlemler">
                   <div className="sales-controls" style={{ marginBottom: "14px" }}>
-                    <div className="control-group" style={{ maxWidth: "240px" }}>
+                    <div className="control-group">
                       <label htmlFor="low-stock-threshold">Azalan Stok Eşiği (Kutu)</label>
                       <select
                         id="low-stock-threshold"
@@ -406,7 +406,7 @@ export default function App() {
                         <option value={10}>1–10 kutu kalanlar</option>
                       </select>
                     </div>
-                    <div className="control-group" style={{ maxWidth: "260px" }}>
+                    <div className="control-group">
                       <label htmlFor="min-monthly-sales-daily">Min. Aylık Satış (Tek Kutu Filtresi)</label>
                       <select
                         id="min-monthly-sales-daily"

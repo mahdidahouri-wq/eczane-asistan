@@ -319,7 +319,7 @@ export default function MfModuleTab() {
             </div>
 
             {targetMode === "custom" && (
-              <div className="control-group" style={{ position: "relative", minWidth: "240px" }} ref={dropdownRef}>
+              <div className="control-group" style={{ position: "relative", minWidth: "0", width: "100%" }} ref={dropdownRef}>
                 <label>Hedef Aylar</label>
                 <button
                   type="button"
@@ -651,16 +651,22 @@ export default function MfModuleTab() {
                 Aylık Satış Hareketi (Seçili hedef aylar vurgulanır)
               </div>
               <div
+                className="month-grid-scroll"
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(12, 1fr)",
-                  gap: "6px",
-                  alignItems: "end",
-                  height: "150px",
                   padding: "12px 8px 6px",
                   borderRadius: "10px",
                   background: "var(--bg)",
                   border: "1px solid var(--border)",
+                }}
+              >
+              <div
+                className="month-grid-12"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
+                  gap: "6px",
+                  alignItems: "end",
+                  height: "150px",
                 }}
               >
                 {MONTHS.map((m) => {
@@ -704,6 +710,7 @@ export default function MfModuleTab() {
                     </div>
                   );
                 })}
+              </div>
               </div>
             </div>
           </section>

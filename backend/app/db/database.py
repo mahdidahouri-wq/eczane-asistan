@@ -1931,3 +1931,135 @@ def get_hike_history_source(pharmacy_id: str, target_months: Optional[List[int]]
         "target_months": selected,
         "effective_days": effective_days,
     }
+
+def get_preseason_history_source(pharmacy_id: str) -> dict:
+    """
+    Sezon Öncesi Yatırım Fırsatları için eczanenin 12 aylık satış hafızasını
+    (aylık ortalama profiller) ve Kardeş Eczaneler güncel stok anlık görüntüsünü döndürür.
+    """
+    with get_connection() as conn:
+        sales_rows = conn.execute(
+            """
+            SELECT item_key, year_month, barcode, product_name, qty_sold
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+        stock_rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, stock
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+    import re as _re
+    from app.services.barcode_catalog import normalize_product_name as _cat_norm
+    from app.services.excel_parser import _clean_barcode, _normalize_header
+
+    stock_map: dict = {}
+    for sr in stock_rows:
+        try:
+            st = float(sr["stock"])
+        except Exception:
+            continue
+        ik = str(sr["item_key"] or "").strip()
+        bc = _clean_barcode(sr["barcode"]) if sr["barcode"] else ""
+        bc_digits = _re.sub(r"\D+", "", bc).lstrip("0") if bc else ""
+        pn_raw = str(sr["product_name"] or "").strip()
+        pn_norm = _normalize_header(pn_raw) if pn_raw else ""
+        pn_cat = _cat_norm(pn_raw) if pn_raw else ""
+        if ik:
+            stock_map[ik] = st
+        if bc and bc != "-":
+            stock_map[f"b:{bc.lower()}"] = st
+        if bc_digits and len(bc_digits) >= 5:
+            stock_map[f"d:{bc_digits}"] = st
+        if pn_norm:
+            stock_map[f"n:{pn_norm}"] = st
+        if pn_cat:
+            stock_map[f"c:{pn_cat}"] = st
+
+    if not sales_rows:
+        return {
+            "has_history": False,
+            "items": {},
+            "stock_map": stock_map,
+            "stock_rows_count": len(stock_rows),
+            "months_seen": [],
+        }
+
+    grouped: dict = {}
+    months_seen_set = set()
+    for r in sales_rows:
+        ym = str(r["year_month"] or "")
+        if len(ym) < 7 or "-" not in ym:
+            continue
+        try:
+            m_num = int(ym[5:7])
+            qty = float(r["qty_sold"] or 0.0)
+        except Exception:
+            continue
+        if not (1 <= m_num <= 12) or qty <= 0:
+            continue
+        months_seen_set.add(m_num)
+        ik = str(r["item_key"] or "").strip()
+        if not ik:
+            continue
+        if ik not in grouped:
+            grouped[ik] = {
+                "item_key": ik,
+                "barcode": str(r["barcode"] or "-").strip() or "-",
+                "product_name": str(r["product_name"] or "").strip(),
+                "month_sums": {},
+                "month_years": {},
+            }
+        g = grouped[ik]
+        if g["barcode"] == "-" and str(r["barcode"] or "-") != "-":
+            g["barcode"] = str(r["barcode"]).strip()
+        if not g["product_name"] and str(r["product_name"] or "").strip():
+            g["product_name"] = str(r["product_name"]).strip()
+        g["month_sums"][m_num] = g["month_sums"].get(m_num, 0.0) + qty
+        g["month_years"].setdefault(m_num, set()).add(ym)
+
+    items_map: dict = {}
+    for ik, g in grouped.items():
+        monthly_avgs = {
+            m: round(g["month_sums"][m] / max(1, len(g["month_years"].get(m, ()))), 3)
+            for m in sorted(g["month_sums"].keys())
+        }
+        if not monthly_avgs:
+            continue
+        bc = g["barcode"]
+        bc_digits = _re.sub(r"\D+", "", bc).lstrip("0") if bc and bc != "-" else ""
+        pn_norm = _normalize_header(g["product_name"]) if g["product_name"] else ""
+        pn_cat = _cat_norm(g["product_name"]) if g["product_name"] else ""
+        st_val = None
+        for k in (
+            ik,
+            f"b:{bc.lower()}" if bc and bc != "-" else "",
+            f"d:{bc_digits}" if bc_digits and len(bc_digits) >= 5 else "",
+            f"n:{pn_norm}" if pn_norm else "",
+            f"c:{pn_cat}" if pn_cat else "",
+        ):
+            if k and k in stock_map:
+                st_val = stock_map[k]
+                break
+        items_map[ik] = {
+            "item_key": ik,
+            "barcode": bc,
+            "product_name": g["product_name"],
+            "monthly_avgs": monthly_avgs,
+            "current_stock": st_val,
+        }
+
+    return {
+        "has_history": len(items_map) > 0,
+        "items": items_map,
+        "stock_map": stock_map,
+        "stock_rows_count": len(stock_rows),
+        "months_seen": sorted(months_seen_set),
+    }
+

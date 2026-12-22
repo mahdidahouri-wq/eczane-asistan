@@ -37,7 +37,7 @@ export default function Header({
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+        <div className="header-actions">
           {canInstallPwa && (
             <button type="button" className="pwa-install-btn" onClick={onInstallPwa}>
               Ana Ekrana Ekle
