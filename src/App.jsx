@@ -29,6 +29,7 @@ import DailySmartPanels from "./components/DailySmartPanels";
 import DashboardTab from "./components/DashboardTab";
 import SalesHistoryOnboarding from "./components/SalesHistoryOnboarding";
 import AnnualHistoryTab from "./components/AnnualHistoryTab";
+import DeadStockTab from "./components/DeadStockTab";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -354,6 +355,13 @@ export default function App() {
               </button>
               <button
                 type="button"
+                className={`tab-btn ${activeTab === "deadstock" ? "active" : ""}`}
+                onClick={() => setActiveTab("deadstock")}
+              >
+                Hareketsiz Stok
+              </button>
+              <button
+                type="button"
                 className={`tab-btn ${activeTab === "sister" ? "active" : ""}`}
                 onClick={() => setActiveTab("sister")}
               >
@@ -505,6 +513,7 @@ export default function App() {
             {activeTab === "analysis" && <SalesAnalysisTab />}
             {activeTab === "hike" && <PriceHikeTab />}
             {activeTab === "duty" && <DutyPrepTab />}
+            {activeTab === "deadstock" && <DeadStockTab />}
             {activeTab === "sister" && <SisterPharmaciesTab onGroupChange={setSisterGroupStatus} />}
             {activeTab === "admin" && user.role === "admin" && <AdminPanelTab />}
             {activeTab === "account" && <AccountSettingsTab user={user} onUserUpdated={setUser} />}

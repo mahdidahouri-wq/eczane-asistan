@@ -12,6 +12,7 @@ from app.db.database import (
     delete_hike_simulation,
     get_hike_history_source,
     get_preseason_history_source,
+    get_dead_stock_source,
     get_hike_simulation,
     save_hike_simulation,
     dismiss_threshold_suggestion,
@@ -47,6 +48,7 @@ from app.schemas.stock import (
 from app.services.duty_analyzer import analyze_duty_preparation
 from app.services.excel_exporter import (
     build_export_filename,
+    generate_dead_stock_excel,
     generate_duty_prep_excel,
     generate_hike_simulation_excel,
     generate_order_excel,
@@ -56,6 +58,7 @@ from app.services.excel_exporter import (
 from app.services.excel_parser import parse_stock_excel
 from app.services.price_hike_simulator import simulate_price_hike_stock
 from app.services.preseason_investment import analyze_preseason_investment
+from app.services.dead_stock_analyzer import analyze_dead_stock
 from app.services.seasonal_analyzer import analyze_seasonal_sales
 from app.services.runout_analyzer import analyze_runout_countdown
 from app.services.sales_analyzer import analyze_and_merge_sales, analyze_standalone_sales
@@ -697,4 +700,67 @@ async def preseason_investment_opportunities(
         raise
     except (ValueError, ExcelProcessingError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+class ExportDeadStockRequest(BaseModel):
+    items: List[dict]
+
+
+@router.post("/dead-stock")
+async def dead_stock_analysis(
+    file: Optional[UploadFile] = File(None),
+    inactive_days: int = Form(180),
+    slow_cover_days: int = Form(180),
+    default_unit_cost: float = Form(120.0),
+    alt_annual_rate_pct: float = Form(40.0),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Hareketsiz Stok (Ölü Sermaye) analizi.
+    - Dosya yüklenirse stok ve satışı dosyadan okur.
+    - Dosya yüklenmezse güncel stoğu Kardeş Eczaneler verisinden, satışı yıllık hafızadan alır.
+    """
+    try:
+        if file is not None and file.filename:
+            _validate_excel_filename(file.filename)
+            content = await file.read()
+            max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+            if len(content) > max_bytes:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Dosya boyutu çok büyük. Maksimum {settings.MAX_UPLOAD_SIZE_MB} MB izin verilir.",
+                )
+            return analyze_dead_stock(
+                file_bytes=content,
+                filename=file.filename,
+                inactive_days=inactive_days,
+                slow_cover_days=slow_cover_days,
+                default_unit_cost=default_unit_cost,
+                alt_annual_rate_pct=alt_annual_rate_pct,
+            )
+
+        source_data = get_dead_stock_source(current_user["pharmacy_id"])
+        return analyze_dead_stock(
+            file_bytes=None,
+            filename="Yıllık Satış Hafızası + Kardeş Stok",
+            inactive_days=inactive_days,
+            slow_cover_days=slow_cover_days,
+            default_unit_cost=default_unit_cost,
+            alt_annual_rate_pct=alt_annual_rate_pct,
+            source_data=source_data,
+        )
+    except HTTPException:
+        raise
+    except (ValueError, ExcelProcessingError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/export-dead-stock")
+async def export_dead_stock_excel(payload: ExportDeadStockRequest):
+    excel_bytes = generate_dead_stock_excel(payload.items)
+    filename = build_export_filename("hareketsiz_stok")
+    return Response(
+        content=excel_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 

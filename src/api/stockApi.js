@@ -351,3 +351,32 @@ export async function analyzePreseasonInvestment({
   return response.json();
 }
 
+export async function analyzeDeadStock({
+  file = null,
+  inactiveDays = 180,
+  slowCoverDays = 180,
+  defaultUnitCost = 120,
+  altAnnualRatePct = 40,
+} = {}) {
+  const formData = new FormData();
+  if (file) formData.append("file", file);
+  formData.append("inactive_days", String(inactiveDays));
+  formData.append("slow_cover_days", String(slowCoverDays));
+  formData.append("default_unit_cost", String(defaultUnitCost));
+  formData.append("alt_annual_rate_pct", String(altAnnualRatePct));
+
+  const response = await fetch(`${API_BASE}/stock/dead-stock`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+  if (!response.ok) {
+    await _handleError(response, "Hareketsiz stok analizi yapılırken hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function downloadDeadStockExcel(items) {
+  return _downloadExcel("/stock/export-dead-stock", { items }, "eczane_hareketsiz_stok.xlsx");
+}
+
