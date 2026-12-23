@@ -14,6 +14,7 @@ import { fetchSisterGroupStatus, matchSisterStock, syncSisterStockExcel } from "
 import { fetchSalesHistoryStatus } from "./api/historyApi";
 import Header from "./components/Header";
 import AuthScreen from "./components/AuthScreen";
+import LandingPage from "./components/LandingPage";
 import SummaryCards from "./components/SummaryCards";
 import FileUpload from "./components/FileUpload";
 import OrderListModal from "./components/OrderListModal";
@@ -34,6 +35,7 @@ import DeadStockTab from "./components/DeadStockTab";
 export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [authView, setAuthView] = useState(null); // null | "login" | "register"
   const [historyStatus, setHistoryStatus] = useState(null);
   const [historyChecking, setHistoryChecking] = useState(false);
   const [darkMode, setDarkMode] = useState(() => {
@@ -296,6 +298,7 @@ export default function App() {
         onOpenAdmin={() => setActiveTab("admin")}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+        onOpenAuth={(mode) => { setAuthView(mode); window.scrollTo({ top: 0, behavior: "smooth" }); }}
       />
 
       <main className="main-content">
@@ -304,7 +307,15 @@ export default function App() {
             Oturum kontrol ediliyor...
           </div>
         ) : !user ? (
-          <AuthScreen onAuthenticated={(u) => { setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }} />
+          authView ? (
+            <AuthScreen
+              initialMode={authView}
+              onBack={() => setAuthView(null)}
+              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
+            />
+          ) : (
+            <LandingPage onOpenAuth={(mode) => { setAuthView(mode); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+          )
         ) : historyChecking ? (
           <div className="panel" style={{ textAlign: "center" }}>
             Satış hafızası kontrol ediliyor...
