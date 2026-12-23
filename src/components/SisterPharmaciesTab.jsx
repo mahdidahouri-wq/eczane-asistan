@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import SisterGroupNotesBubble from "./SisterGroupNotesBubble";
 import {
   clearSisterSharedStock,
   createSisterGroup,
