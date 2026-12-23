@@ -499,7 +499,7 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
   }
 
   const groupFormCards = (
-    <section className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginBottom: "16px" }}>
+    <section className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))", marginBottom: "16px" }}>
       <div className="panel" style={{ marginBottom: 0 }}>
         <h2 className="table-title" style={{ marginTop: 0 }}>
           Yeni Kardeş Eczane Grubu Kur

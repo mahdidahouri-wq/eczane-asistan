@@ -261,7 +261,7 @@ export default function AnnualHistoryTab({ onStatusChange }) {
             ))}
           </div>
 
-          <form onSubmit={handleSearch} style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <form onSubmit={handleSearch} style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
             <input
               type="search"
               className="search-input"

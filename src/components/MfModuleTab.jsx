@@ -210,7 +210,7 @@ export default function MfModuleTab() {
 
             <div className="control-group" style={{ flex: "1 1 260px" }}>
               <label htmlFor="mf-excel-file">Ürün Bazlı Dosya — Excel / PDF (Opsiyonel)</label>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
                 <input
                   ref={fileInputRef}
                   id="mf-excel-file"
@@ -453,7 +453,7 @@ export default function MfModuleTab() {
               })}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "flex-end" }}>
-              <div className="control-group" style={{ width: "120px" }}>
+              <div className="control-group" style={{ flex: "1 1 110px", maxWidth: "160px", minWidth: "0" }}>
                 <label htmlFor="mf-buy-qty">Alınan (Ücretli)</label>
                 <input
                   id="mf-buy-qty"
@@ -474,7 +474,7 @@ export default function MfModuleTab() {
                 />
               </div>
               <span style={{ paddingBottom: "10px", fontWeight: 700, color: "var(--text)" }}>+</span>
-              <div className="control-group" style={{ width: "120px" }}>
+              <div className="control-group" style={{ flex: "1 1 110px", maxWidth: "160px", minWidth: "0" }}>
                 <label htmlFor="mf-free-qty">Özel MF (Bedelsiz)</label>
                 <input
                   id="mf-free-qty"

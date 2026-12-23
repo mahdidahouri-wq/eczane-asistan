@@ -1851,3 +1851,66 @@ textarea {
   border-color: var(--border);
   background: var(--card);
 }
+
+/* =========================================
+   MOBİL TAŞMA KORUMASI (TÜM SEKMELER)
+   ========================================= */
+.app-shell,
+.main-content,
+.panel,
+.panel-header,
+.summary-grid,
+.summary-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  html,
+  body,
+  #root,
+  .app-shell {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
+  .panel {
+    overflow-x: clip;
+  }
+
+  .panel > *,
+  .panel form > *,
+  .panel-header > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .search-input,
+  .control-group select,
+  .control-group input,
+  .form-field input,
+  select {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box;
+  }
+
+  .upload-hint,
+  .card-hint,
+  .table-title,
+  p,
+  h1,
+  h2,
+  h3,
+  h4 {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 640px) {
+  /* İç içe sekme butonları telefonda düzgün sarsın veya yatay kaydırılsın */
+  .tab-bar .tab-btn {
+    padding: 8px 12px;
+    font-size: 0.82rem;
+  }
+}

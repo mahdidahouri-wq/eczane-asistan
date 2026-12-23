@@ -99,7 +99,7 @@ export default function SeasonalAnalysisTab() {
   const items = result?.items || [];
 
   return (
-    <div style={{ display: "grid", gap: "16px" }}>
+    <div style={{ display: "grid", gap: "16px", minWidth: 0, maxWidth: "100%" }}>
       <section className="panel" aria-label="Satış Hafızasından Mevsimsel Analiz">
         <div className="panel-header" style={{ flexDirection: "column", alignItems: "flex-start", gap: "4px" }}>
           <h2 className="table-title" style={{ margin: 0 }}>
@@ -112,7 +112,7 @@ export default function SeasonalAnalysisTab() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "12px", marginTop: "12px", minWidth: 0 }}>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             {SEASON_PRESETS.map((preset) => {
               const active =
@@ -138,13 +138,13 @@ export default function SeasonalAnalysisTab() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))",
               gap: "12px",
               alignItems: "end",
             }}
           >
             {/* Multi-select month dropdown */}
-            <div ref={dropdownRef} style={{ position: "relative" }}>
+            <div ref={dropdownRef} style={{ position: "relative", minWidth: 0 }}>
               <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" }}>
                 Hedef Aylar ({selectedMonths.length} seçili)
               </label>
@@ -175,7 +175,8 @@ export default function SeasonalAnalysisTab() {
                     top: "100%",
                     left: 0,
                     right: 0,
-                    minWidth: "240px",
+                    minWidth: 0,
+                    width: "100%",
                     zIndex: 40,
                     marginTop: "6px",
                     padding: "10px",
@@ -241,7 +242,7 @@ export default function SeasonalAnalysisTab() {
               )}
             </div>
 
-            <div>
+            <div style={{ minWidth: 0 }}>
               <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" }}>
                 Güvenlik Payı
               </label>
