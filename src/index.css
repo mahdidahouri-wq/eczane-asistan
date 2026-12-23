@@ -2219,3 +2219,375 @@ textarea {
     min-height: 42px;
   }
 }
+
+/* =========================================
+   OKUNMAMIŞ GRUP MESAJI KIRMIZI ROZETİ
+   ========================================= */
+.unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+/* =========================================
+   ÖDEME TAKVİMİ (ANA PANO)
+   ========================================= */
+.payment-form {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.payment-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.payment-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.payment-cal-wrap {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.payment-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.payment-cal-head {
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+.payment-cal-empty {
+  min-height: 40px;
+}
+
+.payment-cal-day {
+  min-height: 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--white, #FFFFFF);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 2px;
+}
+
+.payment-cal-day.today {
+  border-color: var(--primary, #2563EB);
+  box-shadow: inset 0 0 0 1px var(--primary, #2563EB);
+}
+
+.payment-cal-day.selected {
+  background: var(--navy, #0F294A);
+  color: #FFFFFF;
+  border-color: var(--navy, #0F294A);
+}
+
+.payment-cal-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.pdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.pdot.red { background: #DC2626; }
+.pdot.amber { background: #D97706; }
+.pdot.green { background: #059669; }
+
+.payment-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.payment-row.overdue {
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
+.payment-row.paid {
+  opacity: 0.72;
+}
+
+[data-theme="dark"] .payment-cal-day {
+  background: #1A2B44;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 900px) {
+  .payment-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .payment-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .payment-cal-day {
+    min-height: 36px;
+    font-size: 0.76rem;
+  }
+}
+
+
+/* === Hero Preview Carousel === */
+.hero-carousel-viewport {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  touch-action: pan-y;
+}
+
+.hero-carousel-track {
+  display: flex;
+  width: 100%;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.hero-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hero-carousel-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.hero-carousel-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--navy);
+  font-size: 1.25rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  padding: 0;
+}
+
+.hero-carousel-btn:hover {
+  background: var(--white);
+  border-color: var(--navy);
+  transform: scale(1.06);
+}
+
+.hero-carousel-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.hero-carousel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: var(--border);
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.hero-carousel-dot.active {
+  width: 22px;
+  background: var(--navy);
+}
+
+.mock-kpi.red {
+  border-top: 3px solid var(--red);
+}
+
+.mock-chip-red {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.mock-row-badge.danger {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.mock-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 0 2px;
+}
+
+.mock-progress-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.mock-progress-top strong {
+  color: var(--text);
+}
+
+.mock-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.mock-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.mock-progress-fill.green {
+  background: var(--green);
+}
+
+.mock-progress-fill.amber {
+  background: var(--amber);
+}
+
+.mock-chat-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+
+.mock-chat-msg {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 9px;
+  font-size: 0.72rem;
+  color: var(--text);
+  max-width: 90%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mock-chat-msg.self {
+  align-self: flex-end;
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+}
+
+.mock-chat-sender {
+  font-size: 0.62rem;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.mock-mini-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 0 2px;
+}
+
+.mock-mini-day {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 2px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.mock-mini-day.today {
+  border-color: var(--navy);
+  box-shadow: inset 0 0 0 1px var(--navy);
+}
+
+.mock-mini-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+  align-items: center;
+}
+
+.mock-mini-dots i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.mock-mini-dots i.r { background: var(--red); }
+.mock-mini-dots i.a { background: var(--amber); }
+.mock-mini-dots i.g { background: var(--green); }
