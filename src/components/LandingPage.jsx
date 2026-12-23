@@ -83,6 +83,33 @@ export default function LandingPage({ onOpenAuth }) {
   const stageRef = useRef(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, mx: 50, my: 50, px: 0, py: 0, active: false });
   const [openFaq, setOpenFaq] = useState(0);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const touchStartX = useRef(null);
+  const SLIDE_COUNT = 4;
+  const SLIDE_TITLES = [
+    "Zam & Satış Hızı",
+    "Günlük Sipariş",
+    "Kardeş Eczaneler",
+    "Ödeme Takvimi",
+  ];
+
+  const goPrevSlide = () => setSlideIdx((i) => (i - 1 + SLIDE_COUNT) % SLIDE_COUNT);
+  const goNextSlide = () => setSlideIdx((i) => (i + 1) % SLIDE_COUNT);
+
+  const handleTouchStart = (e) => {
+    if (e.touches && e.touches.length === 1) {
+      touchStartX.current = e.touches[0].clientX;
+    }
+  };
+  const handleTouchEnd = (e) => {
+    if (touchStartX.current === null || !e.changedTouches || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(dx) > 40) {
+      if (dx < 0) goNextSlide();
+      else goPrevSlide();
+    }
+  };
 
   const handleStageMove = (e) => {
     const el = stageRef.current;
@@ -178,56 +205,265 @@ export default function LandingPage({ onOpenAuth }) {
                 <span />
                 <span />
               </div>
-              <span className="mock-title">Eczane Asistan • Canlı Önizleme</span>
+              <span className="mock-title">{SLIDE_TITLES[slideIdx]} • Önizleme</span>
               <span className="mock-live-badge">● Aktif</span>
             </div>
 
-            <div className="mock-kpi-grid">
-              <div className="mock-kpi navy">
-                <span className="mock-kpi-label">Kullanılan Bütçe</span>
-                <strong className="mock-kpi-value">₺499.920</strong>
-              </div>
-              <div className="mock-kpi green">
-                <span className="mock-kpi-label">Tahmini Zam Kârı</span>
-                <strong className="mock-kpi-value">+₺124.980</strong>
-              </div>
-              <div className="mock-kpi amber">
-                <span className="mock-kpi-label">Önerilen Kutu</span>
-                <strong className="mock-kpi-value">3.050</strong>
+            <div
+              className="hero-carousel-viewport"
+              onTouchStart={handleTouchStart}
+              onTouchEnd={handleTouchEnd}
+            >
+              <div
+                className="hero-carousel-track"
+                style={{ transform: `translateX(-${slideIdx * 100}%)` }}
+              >
+                {/* Slide 1: Zam & Satış Hızı */}
+                <div className="hero-carousel-slide">
+                  <div className="mock-kpi-grid">
+                    <div className="mock-kpi navy">
+                      <span className="mock-kpi-label">Kullanılan Bütçe</span>
+                      <strong className="mock-kpi-value">₺499.920</strong>
+                    </div>
+                    <div className="mock-kpi green">
+                      <span className="mock-kpi-label">Tahmini Zam Kârı</span>
+                      <strong className="mock-kpi-value">+₺124.980</strong>
+                    </div>
+                    <div className="mock-kpi amber">
+                      <span className="mock-kpi-label">Önerilen Kutu</span>
+                      <strong className="mock-kpi-value">3.050</strong>
+                    </div>
+                  </div>
+
+                  <div className="mock-chart-box">
+                    <div className="mock-chart-header">
+                      <span>12 Aylık Satış Hızı</span>
+                      <span className="mock-chip-green">Pik: Kış Sezonu</span>
+                    </div>
+                    <div className="mock-bars">
+                      {BAR_HEIGHTS.map((h, i) => (
+                        <div key={i} className="mock-bar-col">
+                          <div
+                            className={`mock-bar ${i === 11 || i === 0 || i === 1 ? "peak" : ""}`}
+                            style={{ height: `${h}%` }}
+                          />
+                          <span className="mock-bar-lbl">{BAR_LABELS[i]}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mock-rows">
+                    <div className="mock-row">
+                      <span className="mock-row-name">PAROL 500 MG 30 TB</span>
+                      <span className="mock-row-badge ok">Stok: 225 ✓</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">ARVELES 25 MG 20 TB</span>
+                      <span className="mock-row-badge warn">Öneri: +11</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">IBUCOLD-C 30 TB</span>
+                      <span className="mock-row-badge ok">Kardeş Stok Eşleşti</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Slide 2: Günlük Sipariş & Yok Listesi */}
+                <div className="hero-carousel-slide">
+                  <div className="mock-kpi-grid">
+                    <div className="mock-kpi red">
+                      <span className="mock-kpi-label">Biten Ürün</span>
+                      <strong className="mock-kpi-value">14</strong>
+                    </div>
+                    <div className="mock-kpi amber">
+                      <span className="mock-kpi-label">Kritik Stok</span>
+                      <strong className="mock-kpi-value">27</strong>
+                    </div>
+                    <div className="mock-kpi navy">
+                      <span className="mock-kpi-label">Yok Listesi</span>
+                      <strong className="mock-kpi-value">6</strong>
+                    </div>
+                  </div>
+
+                  <div className="mock-chart-box">
+                    <div className="mock-chart-header">
+                      <span>Günlük &amp; Nöbet Özeti</span>
+                      <span className="mock-chip-red">Hızlı Aksiyon</span>
+                    </div>
+                    <div className="mock-progress-list">
+                      <div className="mock-progress-item">
+                        <div className="mock-progress-top">
+                          <span>Stok Yeterliliği</span>
+                          <strong>%82</strong>
+                        </div>
+                        <div className="mock-progress-track">
+                          <div className="mock-progress-fill green" style={{ width: "82%" }} />
+                        </div>
+                      </div>
+                      <div className="mock-progress-item">
+                        <div className="mock-progress-top">
+                          <span>Acil Sipariş Oranı</span>
+                          <strong>%18</strong>
+                        </div>
+                        <div className="mock-progress-track">
+                          <div className="mock-progress-fill amber" style={{ width: "18%" }} />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mock-rows">
+                    <div className="mock-row">
+                      <span className="mock-row-name">AUGMENTIN-BID 1000 MG</span>
+                      <span className="mock-row-badge danger">Stok: 0 • Ekle</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">DOLOREX 50 MG 20 DRJ</span>
+                      <span className="mock-row-badge warn">Stok: 2 • Kritik</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">VENTOLIN INHALER 100 MCG</span>
+                      <span className="mock-row-badge ok">Yok Listesinde</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Slide 3: Kardeş Eczaneler & Grup Notları */}
+                <div className="hero-carousel-slide">
+                  <div className="mock-kpi-grid">
+                    <div className="mock-kpi navy">
+                      <span className="mock-kpi-label">Gruptaki Eczane</span>
+                      <strong className="mock-kpi-value">4</strong>
+                    </div>
+                    <div className="mock-kpi green">
+                      <span className="mock-kpi-label">Eşleşen Stok</span>
+                      <strong className="mock-kpi-value">19</strong>
+                    </div>
+                    <div className="mock-kpi amber">
+                      <span className="mock-kpi-label">Okunmamış Not</span>
+                      <strong className="mock-kpi-value">2</strong>
+                    </div>
+                  </div>
+
+                  <div className="mock-chart-box">
+                    <div className="mock-chart-header">
+                      <span>Grup Notları</span>
+                      <span className="mock-chip-green">Anlık Bildirim</span>
+                    </div>
+                    <div className="mock-chat-preview">
+                      <div className="mock-chat-msg">
+                        <span className="mock-chat-sender">Merkez Ecz.</span>
+                        <span>Nurofen Cold 20 tb fazla var, isteyen?</span>
+                      </div>
+                      <div className="mock-chat-msg self">
+                        <span className="mock-chat-sender">Siz</span>
+                        <span>5 kutu ayırabilir misiniz?</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mock-rows">
+                    <div className="mock-row">
+                      <span className="mock-row-name">NUROFEN COLD 20 TB</span>
+                      <span className="mock-row-badge ok">Kardeş: +18</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">TYLOLHOT 12 SAŞE</span>
+                      <span className="mock-row-badge ok">Kardeş: +12</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">KATARIN FORTE 20 TB</span>
+                      <span className="mock-row-badge warn">Grupta Yok</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Slide 4: Ödeme Takvimi */}
+                <div className="hero-carousel-slide">
+                  <div className="mock-kpi-grid">
+                    <div className="mock-kpi red">
+                      <span className="mock-kpi-label">Gecikenler</span>
+                      <strong className="mock-kpi-value">₺18.400</strong>
+                    </div>
+                    <div className="mock-kpi amber">
+                      <span className="mock-kpi-label">Bu Hafta</span>
+                      <strong className="mock-kpi-value">₺64.250</strong>
+                    </div>
+                    <div className="mock-kpi green">
+                      <span className="mock-kpi-label">Ödenenler</span>
+                      <strong className="mock-kpi-value">₺92.000</strong>
+                    </div>
+                  </div>
+
+                  <div className="mock-chart-box">
+                    <div className="mock-chart-header">
+                      <span>Depo Vade Takvimi</span>
+                      <span className="mock-chip-green">Aralık</span>
+                    </div>
+                    <div className="mock-mini-cal">
+                      {["21", "22", "23", "24", "25", "26", "27"].map((d, i) => (
+                        <div key={d} className={`mock-mini-day ${i === 2 ? "today" : ""}`}>
+                          <span>{d}</span>
+                          <div className="mock-mini-dots">
+                            {i === 0 && <i className="r" />}
+                            {i === 2 && <i className="g" />}
+                            {i === 4 && <i className="a" />}
+                            {i === 6 && <i className="a" />}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mock-rows">
+                    <div className="mock-row">
+                      <span className="mock-row-name">Selçuk Ecza • 21 Ara</span>
+                      <span className="mock-row-badge danger">₺18.400</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">Hedef Ecza • 25 Ara</span>
+                      <span className="mock-row-badge warn">₺39.250</span>
+                    </div>
+                    <div className="mock-row">
+                      <span className="mock-row-name">İskoop • 23 Ara</span>
+                      <span className="mock-row-badge ok">Ödendi ✓</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="mock-chart-box">
-              <div className="mock-chart-header">
-                <span>12 Aylık Satış Hızı</span>
-                <span className="mock-chip-green">Pik: Kış Sezonu</span>
-              </div>
-              <div className="mock-bars">
-                {BAR_HEIGHTS.map((h, i) => (
-                  <div key={i} className="mock-bar-col">
-                    <div
-                      className={`mock-bar ${i === 11 || i === 0 || i === 1 ? "peak" : ""}`}
-                      style={{ height: `${h}%` }}
-                    />
-                    <span className="mock-bar-lbl">{BAR_LABELS[i]}</span>
-                  </div>
+            <div className="hero-carousel-controls">
+              <button
+                type="button"
+                className="hero-carousel-btn"
+                onClick={goPrevSlide}
+                aria-label="Önceki görsel"
+              >
+                ‹
+              </button>
+              <div className="hero-carousel-dots" role="tablist" aria-label="Önizleme görselleri">
+                {SLIDE_TITLES.map((title, idx) => (
+                  <button
+                    key={title}
+                    type="button"
+                    role="tab"
+                    aria-selected={slideIdx === idx}
+                    aria-label={title}
+                    className={`hero-carousel-dot ${slideIdx === idx ? "active" : ""}`}
+                    onClick={() => setSlideIdx(idx)}
+                  />
                 ))}
               </div>
-            </div>
-
-            <div className="mock-rows">
-              <div className="mock-row">
-                <span className="mock-row-name">PAROL 500 MG 30 TB</span>
-                <span className="mock-row-badge ok">Stok: 225 ✓</span>
-              </div>
-              <div className="mock-row">
-                <span className="mock-row-name">ARVELES 25 MG 20 TB</span>
-                <span className="mock-row-badge warn">Öneri: +11</span>
-              </div>
-              <div className="mock-row">
-                <span className="mock-row-name">IBUCOLD-C 30 TB</span>
-                <span className="mock-row-badge ok">Kardeş Stok Eşleşti</span>
-              </div>
+              <button
+                type="button"
+                className="hero-carousel-btn"
+                onClick={goNextSlide}
+                aria-label="Sonraki görsel"
+              >
+                ›
+              </button>
             </div>
           </div>
 

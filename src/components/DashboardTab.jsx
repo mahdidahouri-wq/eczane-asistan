@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { matchSisterStock } from "../api/sisterApi";
+import PaymentCalendarPanel from "./PaymentCalendarPanel";
 
 function computeFreshnessStats(sisterGroupStatus) {
   const groups = sisterGroupStatus?.groups || (sisterGroupStatus?.group ? [sisterGroupStatus.group] : []);
@@ -62,6 +63,10 @@ export default function DashboardTab({
   historyStatus,
   outOfStockItems = [],
   onRemoveOutOfStock,
+  payments = [],
+  onAddPayment,
+  onTogglePaymentPaid,
+  onDeletePayment,
   onNavigateTab,
 }) {
   const freshness = useMemo(() => computeFreshnessStats(sisterGroupStatus), [sisterGroupStatus]);
@@ -143,8 +148,31 @@ export default function DashboardTab({
         tab: null,
       });
     }
+    const nowD = new Date();
+    const todayStr = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, "0")}-${String(nowD.getDate()).padStart(2, "0")}`;
+    const soonD = new Date(nowD);
+    soonD.setDate(soonD.getDate() + 3);
+    const soonStr = `${soonD.getFullYear()}-${String(soonD.getMonth() + 1).padStart(2, "0")}-${String(soonD.getDate()).padStart(2, "0")}`;
+    const overduePays = payments.filter((p) => !p.is_paid && p.due_date < todayStr);
+    const soonPays = payments.filter((p) => !p.is_paid && p.due_date >= todayStr && p.due_date <= soonStr);
+    if (overduePays.length > 0) {
+      items.push({
+        tone: "danger",
+        text: `Vadesi geçmiş ${overduePays.length} ödeme bulunuyor (Örn: ${overduePays[0].payee}).`,
+        actionLabel: null,
+        tab: null,
+      });
+    } else if (soonPays.length > 0) {
+      items.push({
+        tone: "warning",
+        text: `3 gün içinde vadesi gelen ${soonPays.length} ödeme var (Örn: ${soonPays[0].payee}).`,
+        actionLabel: null,
+        tab: null,
+      });
+    }
+
     return items;
-  }, [analysis, thresholdSuggestions, freshness, user]);
+  }, [analysis, thresholdSuggestions, freshness, user, payments]);
 
   return (
     <div>
@@ -417,6 +445,13 @@ export default function DashboardTab({
           </div>
         )}
       </section>
+
+      <PaymentCalendarPanel
+        payments={payments}
+        onAddPayment={onAddPayment}
+        onTogglePaid={onTogglePaymentPaid}
+        onDeletePayment={onDeletePayment}
+      />
     </div>
   );
 }

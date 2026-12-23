@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import admin, auth, health, history, sister, stock
+from app.api.routes import admin, auth, health, history, payments, sister, stock
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.database import ensure_configured_admin, init_db
@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router, prefix=settings.API_PREFIX)
     app.include_router(stock.router, prefix=settings.API_PREFIX)
     app.include_router(sister.router, prefix=settings.API_PREFIX)
+    app.include_router(payments.router, prefix=settings.API_PREFIX)
     app.include_router(history.router, prefix=settings.API_PREFIX)
 
     return app

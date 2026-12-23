@@ -13,8 +13,9 @@ import {
   removeOutOfStockItem,
   unignoreProduct,
 } from "./api/stockApi";
-import { fetchSisterGroupStatus, matchSisterStock, syncSisterStockExcel } from "./api/sisterApi";
+import { fetchSisterGroupStatus, fetchUnreadSisterNoteCounts, matchSisterStock, syncSisterStockExcel } from "./api/sisterApi";
 import { fetchSalesHistoryStatus } from "./api/historyApi";
+import { createPayment, deletePayment, fetchPayments, togglePaymentPaid } from "./api/paymentsApi";
 import Header from "./components/Header";
 import AuthScreen from "./components/AuthScreen";
 import LandingPage from "./components/LandingPage";
@@ -100,10 +101,12 @@ export default function App() {
   const [lastStockFile, setLastStockFile] = useState(null);
   const [sisterGroupStatus, setSisterGroupStatus] = useState({ in_group: false, group: null });
   const [sisterMatches, setSisterMatches] = useState({});
+  const [unreadNotes, setUnreadNotes] = useState({ total_unread: 0, by_group: {} });
   const [isSharingSister, setIsSharingSister] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
   const [ignoredProducts, setIgnoredProducts] = useState([]);
   const [outOfStockItems, setOutOfStockItems] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [thresholdSuggestions, setThresholdSuggestions] = useState([]);
   const [error, setError] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -116,6 +119,7 @@ export default function App() {
           fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {});
           fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
           fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {});
+          fetchPayments().then((r) => setPayments(r.items || [])).catch(() => {});
           fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
           setHistoryChecking(true);
           fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false));
@@ -130,6 +134,29 @@ export default function App() {
     window.addEventListener("eczane-auth-expired", expiredHandler);
     return () => window.removeEventListener("eczane-auth-expired", expiredHandler);
   }, []);
+
+
+  const refreshUnreadNotes = () => {
+    fetchUnreadSisterNoteCounts()
+      .then((res) => setUnreadNotes({ total_unread: res?.total_unread || 0, by_group: res?.by_group || {} }))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!user) {
+      setUnreadNotes({ total_unread: 0, by_group: {} });
+      document.title = "Eczane Asistan";
+      return;
+    }
+    refreshUnreadNotes();
+    const timer = setInterval(refreshUnreadNotes, 30000);
+    return () => clearInterval(timer);
+  }, [user]);
+
+  useEffect(() => {
+    const count = unreadNotes.total_unread || 0;
+    document.title = count > 0 ? `(${count}) Eczane Asistan` : "Eczane Asistan";
+  }, [unreadNotes.total_unread]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -156,8 +183,10 @@ export default function App() {
     setLastStockFile(null);
     setShareMessage("");
     setSisterGroupStatus({ in_group: false, group: null });
+    setUnreadNotes({ total_unread: 0, by_group: {} });
     setIgnoredProducts([]);
     setOutOfStockItems([]);
+    setPayments([]);
     setThresholdSuggestions([]);
     setHistoryStatus(null);
     setHistoryChecking(false);
@@ -281,6 +310,38 @@ export default function App() {
       fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {});
     } catch (err) {
       setError(err.message || "Ürün Yok Listesine eklenemedi.");
+    }
+  };
+
+
+  const handleAddPayment = async (payload) => {
+    const res = await createPayment(payload);
+    if (res?.item) {
+      setPayments((prev) =>
+        [...prev, res.item].sort((a, b) => a.due_date.localeCompare(b.due_date))
+      );
+    }
+  };
+
+  const handleTogglePaymentPaid = async (paymentId, isPaid) => {
+    setError("");
+    try {
+      const res = await togglePaymentPaid(paymentId, isPaid);
+      if (res?.item) {
+        setPayments((prev) => prev.map((p) => (p.id === paymentId ? res.item : p)));
+      }
+    } catch (err) {
+      setError(err.message || "Ödeme durumu güncellenemedi.");
+    }
+  };
+
+  const handleDeletePayment = async (paymentId) => {
+    setError("");
+    try {
+      await deletePayment(paymentId);
+      setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+    } catch (err) {
+      setError(err.message || "Ödeme silinemedi.");
     }
   };
 
@@ -415,9 +476,7 @@ export default function App() {
             aria-label={backButtonConfig.title}
           >
             <span aria-hidden="true">←</span> Geri
-            {backButtonConfig.label && (
-              <span className="tab-back-label">({backButtonConfig.label})</span>
-            )}
+
           </button>
         </div>
         {authChecking ? (
@@ -429,7 +488,7 @@ export default function App() {
             <AuthScreen
               initialMode={authView}
               onBack={null}
-              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
+              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {}); fetchPayments().then((r) => setPayments(r.items || [])).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
             />
           ) : (
             <LandingPage onOpenAuth={(mode) => { setAuthView(mode); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
@@ -495,6 +554,11 @@ export default function App() {
                 onClick={() => navigateToTab("sister")}
               >
                 Kardeş Eczaneler
+                {(unreadNotes.total_unread || 0) > 0 && (
+                  <span className="unread-badge" aria-label={`${unreadNotes.total_unread} okunmamış grup mesajı`}>
+                    {unreadNotes.total_unread > 99 ? "99+" : unreadNotes.total_unread}
+                  </span>
+                )}
               </button>
             </nav>
 
@@ -508,6 +572,10 @@ export default function App() {
                 historyStatus={historyStatus}
                 outOfStockItems={outOfStockItems}
                 onRemoveOutOfStock={handleRemoveOutOfStock}
+                payments={payments}
+                onAddPayment={handleAddPayment}
+                onTogglePaymentPaid={handleTogglePaymentPaid}
+                onDeletePayment={handleDeletePayment}
                 onNavigateTab={(tab) => {
                   navigateToTab(tab === "runout" ? "daily" : tab);
                 }}
@@ -649,7 +717,20 @@ export default function App() {
             {activeTab === "hike" && <PriceHikeTab />}
             {activeTab === "duty" && <DutyPrepTab />}
             {activeTab === "deadstock" && <DeadStockTab />}
-            {activeTab === "sister" && <SisterPharmaciesTab onGroupChange={setSisterGroupStatus} />}
+            {activeTab === "sister" && (
+              <SisterPharmaciesTab
+                onGroupChange={setSisterGroupStatus}
+                unreadByGroup={unreadNotes.by_group || {}}
+                onNotesRead={(gid) => {
+                  setUnreadNotes((prev) => {
+                    const nextBy = { ...(prev.by_group || {}) };
+                    delete nextBy[gid];
+                    const nextTotal = Object.values(nextBy).reduce((a, b) => a + (b || 0), 0);
+                    return { total_unread: nextTotal, by_group: nextBy };
+                  });
+                }}
+              />
+            )}
             {activeTab === "admin" && user.role === "admin" && <AdminPanelTab />}
             {activeTab === "account" && <AccountSettingsTab user={user} onUserUpdated={setUser} />}
           </>

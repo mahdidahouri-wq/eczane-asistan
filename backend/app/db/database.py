@@ -160,6 +160,37 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS sister_group_note_reads (
+                group_id TEXT NOT NULL,
+                pharmacy_id TEXT NOT NULL,
+                last_read_at TEXT NOT NULL,
+                PRIMARY KEY (group_id, pharmacy_id),
+                FOREIGN KEY (group_id) REFERENCES sister_groups(id),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_payments (
+                id TEXT PRIMARY KEY,
+                pharmacy_id TEXT NOT NULL,
+                payee TEXT NOT NULL,
+                amount REAL NOT NULL,
+                due_date TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                is_paid INTEGER NOT NULL DEFAULT 0,
+                paid_at TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pharmacy_payments_due ON pharmacy_payments(pharmacy_id, due_date)"
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS pharmacy_hike_simulations (
                 pharmacy_id TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
@@ -2427,6 +2458,9 @@ def delete_pharmacy_completely(pharmacy_id: str) -> dict:
         deleted_counts["sister_group_notes"] = conn.execute(
             "DELETE FROM sister_group_notes WHERE pharmacy_id = ?", (pharmacy_id,)
         ).rowcount or 0
+        deleted_counts["sister_group_note_reads"] = conn.execute(
+            "DELETE FROM sister_group_note_reads WHERE pharmacy_id = ?", (pharmacy_id,)
+        ).rowcount or 0
         deleted_counts["sister_group_members"] = conn.execute(
             "DELETE FROM sister_group_members WHERE pharmacy_id = ?", (pharmacy_id,)
         ).rowcount or 0
@@ -2448,6 +2482,7 @@ def delete_pharmacy_completely(pharmacy_id: str) -> dict:
                     (other["pharmacy_id"], gid),
                 )
             else:
+                conn.execute("DELETE FROM sister_group_note_reads WHERE group_id = ?", (gid,))
                 conn.execute("DELETE FROM sister_group_notes WHERE group_id = ?", (gid,))
                 conn.execute("DELETE FROM sister_groups WHERE id = ?", (gid,))
                 deleted_groups += 1
@@ -2463,6 +2498,7 @@ def delete_pharmacy_completely(pharmacy_id: str) -> dict:
             "pharmacy_stock_history",
             "pharmacy_monthly_sales",
             "pharmacy_sales_history_meta",
+            "pharmacy_payments",
             "users",
         ):
             cur = conn.execute(f"DELETE FROM {tbl} WHERE pharmacy_id = ?", (pharmacy_id,))
@@ -2476,3 +2512,155 @@ def delete_pharmacy_completely(pharmacy_id: str) -> dict:
         "pharmacy_name": ph["name"],
         "deleted_counts": deleted_counts,
     }
+
+
+def mark_sister_group_notes_read(group_id: str, pharmacy_id: str) -> str:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        if not _is_group_member(conn, group_id, pharmacy_id):
+            raise PermissionError("Bu gruba erişim yetkiniz yok.")
+        conn.execute(
+            """
+            INSERT INTO sister_group_note_reads (group_id, pharmacy_id, last_read_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(group_id, pharmacy_id) DO UPDATE SET last_read_at = excluded.last_read_at
+            """,
+            (group_id, pharmacy_id, now),
+        )
+        conn.commit()
+    return now
+
+
+def get_unread_sister_note_counts(pharmacy_id: str) -> dict:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT m.group_id, COUNT(n.id) AS unread_count
+            FROM sister_group_members m
+            LEFT JOIN sister_group_note_reads r
+                ON r.group_id = m.group_id AND r.pharmacy_id = m.pharmacy_id
+            LEFT JOIN sister_group_notes n
+                ON n.group_id = m.group_id
+               AND n.pharmacy_id != m.pharmacy_id
+               AND (r.last_read_at IS NULL OR n.created_at > r.last_read_at)
+            WHERE m.pharmacy_id = ?
+            GROUP BY m.group_id
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    by_group = {r["group_id"]: int(r["unread_count"] or 0) for r in rows}
+    return {
+        "total_unread": sum(by_group.values()),
+        "by_group": by_group,
+    }
+
+
+def list_pharmacy_payments(pharmacy_id: str) -> List[dict]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, payee, amount, due_date, note, is_paid, paid_at, created_at
+            FROM pharmacy_payments
+            WHERE pharmacy_id = ?
+            ORDER BY due_date ASC, created_at ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "payee": r["payee"],
+            "amount": float(r["amount"]),
+            "due_date": r["due_date"],
+            "note": r["note"] or "",
+            "is_paid": bool(r["is_paid"]),
+            "paid_at": r["paid_at"],
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def add_pharmacy_payment(
+    pharmacy_id: str,
+    payee: str,
+    amount: float,
+    due_date: str,
+    note: str = "",
+) -> dict:
+    clean_payee = (payee or "").strip()
+    if not clean_payee:
+        raise ValueError("Depo / kurum adı boş olamaz.")
+    if amount is None or float(amount) <= 0:
+        raise ValueError("Tutar 0'dan büyük olmalıdır.")
+    clean_date = (due_date or "").strip()
+    if len(clean_date) != 10 or clean_date[4] != "-" or clean_date[7] != "-":
+        raise ValueError("Geçerli bir vade tarihi girin (YYYY-AA-GG).")
+    datetime.strptime(clean_date, "%Y-%m-%d")
+
+    payment_id = str(uuid.uuid4())
+    now = datetime.utcnow().isoformat()
+    clean_note = (note or "").strip()[:300]
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO pharmacy_payments (id, pharmacy_id, payee, amount, due_date, note, is_paid, paid_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?)
+            """,
+            (payment_id, pharmacy_id, clean_payee[:120], round(float(amount), 2), clean_date, clean_note, now),
+        )
+        conn.commit()
+    return {
+        "id": payment_id,
+        "payee": clean_payee[:120],
+        "amount": round(float(amount), 2),
+        "due_date": clean_date,
+        "note": clean_note,
+        "is_paid": False,
+        "paid_at": None,
+        "created_at": now,
+    }
+
+
+def set_pharmacy_payment_paid(pharmacy_id: str, payment_id: str, is_paid: bool) -> Optional[dict]:
+    now = datetime.utcnow().isoformat() if is_paid else None
+    with get_connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE pharmacy_payments
+            SET is_paid = ?, paid_at = ?
+            WHERE id = ? AND pharmacy_id = ?
+            """,
+            (1 if is_paid else 0, now, payment_id, pharmacy_id),
+        )
+        conn.commit()
+        if (cur.rowcount or 0) == 0:
+            return None
+        row = conn.execute(
+            """
+            SELECT id, payee, amount, due_date, note, is_paid, paid_at, created_at
+            FROM pharmacy_payments
+            WHERE id = ? AND pharmacy_id = ?
+            """,
+            (payment_id, pharmacy_id),
+        ).fetchone()
+    return {
+        "id": row["id"],
+        "payee": row["payee"],
+        "amount": float(row["amount"]),
+        "due_date": row["due_date"],
+        "note": row["note"] or "",
+        "is_paid": bool(row["is_paid"]),
+        "paid_at": row["paid_at"],
+        "created_at": row["created_at"],
+    }
+
+
+def delete_pharmacy_payment(pharmacy_id: str, payment_id: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_payments WHERE id = ? AND pharmacy_id = ?",
+            (payment_id, pharmacy_id),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0

@@ -13,7 +13,9 @@ from app.core.security import get_current_user
 from app.db.database import (
     add_sister_group_note,
     delete_sister_group_note,
+    get_unread_sister_note_counts,
     list_sister_group_notes,
+    mark_sister_group_notes_read,
     clear_pharmacy_stock_snapshot,
     create_sister_group,
     join_sister_group,
@@ -414,5 +416,26 @@ def remove_group_note(
         if not removed:
             raise HTTPException(status_code=404, detail="Not bulunamadı veya silme yetkiniz yok.")
         return {"message": "Not silindi."}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+class GroupNoteReadRequest(BaseModel):
+    group_id: str = Field(..., min_length=1)
+
+
+@router.get("/notes/unread")
+def get_unread_notes(current_user: dict = Depends(get_current_user)):
+    return get_unread_sister_note_counts(current_user["pharmacy_id"])
+
+
+@router.post("/notes/read")
+def mark_notes_read(
+    payload: GroupNoteReadRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        ts = mark_sister_group_notes_read(payload.group_id, current_user["pharmacy_id"])
+        return {"ok": True, "last_read_at": ts}
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

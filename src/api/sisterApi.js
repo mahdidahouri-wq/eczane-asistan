@@ -197,3 +197,26 @@ export async function deleteSisterGroupNote(noteId, groupId) {
   }
   return response.json();
 }
+
+
+export async function fetchUnreadSisterNoteCounts() {
+  const response = await fetch(`${API_BASE}/sister/notes/unread`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Okunmamış mesaj sayısı alınamadı.");
+  }
+  return response.json();
+}
+
+export async function markSisterGroupNotesRead(groupId) {
+  const response = await fetch(`${API_BASE}/sister/notes/read`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ group_id: groupId }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Okundu bilgisi kaydedilemedi.");
+  }
+  return response.json();
+}
