@@ -32,6 +32,19 @@ import SalesHistoryOnboarding from "./components/SalesHistoryOnboarding";
 import AnnualHistoryTab from "./components/AnnualHistoryTab";
 import DeadStockTab from "./components/DeadStockTab";
 
+const TAB_LABELS = {
+  dashboard: "Ana Pano",
+  daily: "Günlük Sipariş",
+  analysis: "Dönem Analizi",
+  duty: "Nöbet Hazırlığı",
+  hike: "Zam Öncesi Simülatör",
+  deadstock: "Hareketsiz Stok",
+  sister: "Kardeş Eczaneler",
+  history: "Yıllık Satış Hafızası",
+  admin: "Yönetici",
+  account: "Hesabım",
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
@@ -53,6 +66,26 @@ export default function App() {
     } catch {}
   }, [darkMode]);
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [tabHistory, setTabHistory] = useState([]);
+
+  const navigateToTab = (nextTab) => {
+    setActiveTab((current) => {
+      if (current === nextTab) return current;
+      setTabHistory((hist) => [...hist.slice(-19), current]);
+      return nextTab;
+    });
+  };
+
+  const handleGoBack = () => {
+    setTabHistory((hist) => {
+      if (hist.length === 0) return hist;
+      const prevTab = hist[hist.length - 1];
+      setActiveTab(prevTab);
+      return hist.slice(0, -1);
+    });
+  };
+
+  const previousTab = tabHistory.length > 0 ? tabHistory[tabHistory.length - 1] : null;
   const [minMonthlySales, setMinMonthlySales] = useState(0);
   const [analysis, setAnalysis] = useState(null);
   const [openSection, setOpenSection] = useState(null);
@@ -121,6 +154,8 @@ export default function App() {
     setThresholdSuggestions([]);
     setHistoryStatus(null);
     setHistoryChecking(false);
+    setTabHistory([]);
+    setActiveTab("dashboard");
   };
 
   const handleSelectSection = (sectionKey) => {
@@ -294,8 +329,8 @@ export default function App() {
         onInstallPwa={handleInstallPwa}
         user={user}
         onLogout={handleLogout}
-        onOpenAccount={() => setActiveTab("account")}
-        onOpenAdmin={() => setActiveTab("admin")}
+        onOpenAccount={() => navigateToTab("account")}
+        onOpenAdmin={() => navigateToTab("admin")}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((prev) => !prev)}
         onOpenAuth={(mode) => { setAuthView(mode); window.scrollTo({ top: 0, behavior: "smooth" }); }}
@@ -328,53 +363,67 @@ export default function App() {
           />
         ) : (
           <>
+            {previousTab && (
+              <div className="tab-back-row">
+                <button
+                  type="button"
+                  className="tab-back-btn"
+                  onClick={handleGoBack}
+                  title={`Önceki sekmeye dön: ${TAB_LABELS[previousTab] || previousTab}`}
+                  aria-label={`Önceki sekmeye dön: ${TAB_LABELS[previousTab] || previousTab}`}
+                >
+                  <span aria-hidden="true">←</span> Geri
+                  <span className="tab-back-label">({TAB_LABELS[previousTab] || previousTab})</span>
+                </button>
+              </div>
+            )}
             <nav className="tab-bar" aria-label="Bölümler">
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "dashboard" ? "active" : ""}`}
-                onClick={() => setActiveTab("dashboard")}
+                onClick={() => navigateToTab("dashboard")}
               >
                 Ana Pano
               </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "daily" ? "active" : ""}`}
-                onClick={() => setActiveTab("daily")}
+                onClick={() => navigateToTab("daily")}
               >
                 Günlük Sipariş
               </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "analysis" ? "active" : ""}`}
-                onClick={() => setActiveTab("analysis")}
+                onClick={() => navigateToTab("analysis")}
               >
                 Dönem Analizi
               </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "duty" ? "active" : ""}`}
-                onClick={() => setActiveTab("duty")}
+                onClick={() => navigateToTab("duty")}
               >
                 Nöbet Hazırlığı
               </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "hike" ? "active" : ""}`}
-                onClick={() => setActiveTab("hike")}
+                onClick={() => navigateToTab("hike")}
               >
                 Zam Öncesi Simülatör
               </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "deadstock" ? "active" : ""}`}
-                onClick={() => setActiveTab("deadstock")}
+                onClick={() => navigateToTab("deadstock")}
               >
                 Hareketsiz Stok
               </button>
               <button
                 type="button"
                 className={`tab-btn ${activeTab === "sister" ? "active" : ""}`}
-                onClick={() => setActiveTab("sister")}
+                onClick={() => navigateToTab("sister")}
               >
                 Kardeş Eczaneler
               </button>
@@ -389,7 +438,7 @@ export default function App() {
                 sisterGroupStatus={sisterGroupStatus}
                 historyStatus={historyStatus}
                 onNavigateTab={(tab) => {
-                  setActiveTab(tab === "runout" ? "daily" : tab);
+                  navigateToTab(tab === "runout" ? "daily" : tab);
                 }}
               />
             )}

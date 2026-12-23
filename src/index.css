@@ -1802,3 +1802,41 @@ input[type="url"],
 textarea {
   cursor: text;
 }
+
+/* =========================================
+   ÖNCEKİ SEKMeye GERİ DÖNÜŞ BUTONU
+   ========================================= */
+.tab-back-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.tab-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.tab-back-btn:hover {
+  background: var(--surface-alt, rgba(15, 41, 74, 0.06));
+  border-color: var(--primary, #2563EB);
+  transform: translateX(-1px);
+}
+
+.tab-back-label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+[data-theme="dark"] .tab-back-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
