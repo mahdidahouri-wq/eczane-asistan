@@ -1840,3 +1840,14 @@ textarea {
 [data-theme="dark"] .tab-back-btn:hover {
   background: rgba(255, 255, 255, 0.08);
 }
+
+.tab-back-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tab-back-btn:disabled:hover {
+  transform: none;
+  border-color: var(--border);
+  background: var(--card);
+}

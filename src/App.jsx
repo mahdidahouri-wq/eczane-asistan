@@ -322,6 +322,36 @@ export default function App() {
     }
   };
 
+  const canGoBackBrowser = typeof window !== "undefined" && window.history.length > 1;
+  const backButtonConfig = (() => {
+    if (!user) {
+      if (authView) {
+        return {
+          disabled: false,
+          label: "Tanıtım",
+          title: "Tanıtım sayfasına dön",
+          onClick: () => setAuthView(null),
+        };
+      }
+      return {
+        disabled: !canGoBackBrowser,
+        label: null,
+        title: canGoBackBrowser ? "Önceki sayfaya dön" : "Henüz geri gidilecek sayfa yok",
+        onClick: () => {
+          if (window.history.length > 1) window.history.back();
+        },
+      };
+    }
+    return {
+      disabled: !previousTab,
+      label: previousTab ? TAB_LABELS[previousTab] || previousTab : null,
+      title: previousTab
+        ? `Önceki sekmeye dön: ${TAB_LABELS[previousTab] || previousTab}`
+        : "Henüz önceki sekme yok",
+      onClick: handleGoBack,
+    };
+  })();
+
   return (
     <div className="app-shell">
       <Header
@@ -337,6 +367,21 @@ export default function App() {
       />
 
       <main className="main-content">
+        <div className="tab-back-row">
+          <button
+            type="button"
+            className="tab-back-btn"
+            disabled={backButtonConfig.disabled}
+            onClick={backButtonConfig.onClick}
+            title={backButtonConfig.title}
+            aria-label={backButtonConfig.title}
+          >
+            <span aria-hidden="true">←</span> Geri
+            {backButtonConfig.label && (
+              <span className="tab-back-label">({backButtonConfig.label})</span>
+            )}
+          </button>
+        </div>
         {authChecking ? (
           <div className="panel" style={{ textAlign: "center" }}>
             Oturum kontrol ediliyor...
@@ -345,7 +390,7 @@ export default function App() {
           authView ? (
             <AuthScreen
               initialMode={authView}
-              onBack={() => setAuthView(null)}
+              onBack={null}
               onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
             />
           ) : (
@@ -363,20 +408,6 @@ export default function App() {
           />
         ) : (
           <>
-            {previousTab && (
-              <div className="tab-back-row">
-                <button
-                  type="button"
-                  className="tab-back-btn"
-                  onClick={handleGoBack}
-                  title={`Önceki sekmeye dön: ${TAB_LABELS[previousTab] || previousTab}`}
-                  aria-label={`Önceki sekmeye dön: ${TAB_LABELS[previousTab] || previousTab}`}
-                >
-                  <span aria-hidden="true">←</span> Geri
-                  <span className="tab-back-label">({TAB_LABELS[previousTab] || previousTab})</span>
-                </button>
-              </div>
-            )}
             <nav className="tab-bar" aria-label="Bölümler">
               <button
                 type="button"
