@@ -1196,6 +1196,12 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
           )}
         </>
       )}
+      {activeGroup && (
+        <SisterGroupNotesBubble
+          groupId={activeGroup.group_id}
+          groupName={activeGroup.name}
+        />
+      )}
     </div>
   );
 }

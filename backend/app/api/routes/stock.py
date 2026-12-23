@@ -22,7 +22,10 @@ from app.db.database import (
     get_saved_monthly_sales_map,
     get_seasonal_analysis,
     save_seasonal_analysis,
+    add_out_of_stock_item,
     list_ignored_products,
+    list_out_of_stock_items,
+    remove_out_of_stock_item,
     list_threshold_suggestions,
     make_product_item_key,
     record_daily_stock_history,
@@ -469,6 +472,29 @@ def restore_product(item_key: str = Query(..., min_length=2), current_user: dict
     if not removed:
         raise HTTPException(status_code=404, detail="Gizlenen ürün bulunamadı.")
     return {"message": "Ürün gizleme listesinden çıkarıldı."}
+
+
+@router.get("/out-of-stock")
+def get_out_of_stock_list(current_user: dict = Depends(get_current_user)):
+    items = list_out_of_stock_items(current_user["pharmacy_id"])
+    return {"items": items, "count": len(items)}
+
+
+@router.post("/out-of-stock")
+def create_out_of_stock_item(payload: IgnoreProductRequest, current_user: dict = Depends(get_current_user)):
+    try:
+        saved = add_out_of_stock_item(current_user["pharmacy_id"], payload.barcode, payload.product_name)
+        return {"item": saved, "message": f"'{saved['product_name']}' Yok Listesine eklendi."}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/out-of-stock")
+def delete_out_of_stock_item(item_key: str = Query(..., min_length=2), current_user: dict = Depends(get_current_user)):
+    removed = remove_out_of_stock_item(current_user["pharmacy_id"], item_key)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Ürün Yok Listesinde bulunamadı.")
+    return {"message": "Ürün Yok Listesinden çıkarıldı."}
 
 
 @router.get("/threshold-suggestions")

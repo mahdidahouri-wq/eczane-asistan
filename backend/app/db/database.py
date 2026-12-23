@@ -129,6 +129,37 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS pharmacy_out_of_stock_list (
+                pharmacy_id TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                barcode TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (pharmacy_id, item_key),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sister_group_notes (
+                id TEXT PRIMARY KEY,
+                group_id TEXT NOT NULL,
+                pharmacy_id TEXT NOT NULL,
+                pharmacy_name TEXT NOT NULL,
+                author_name TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (group_id) REFERENCES sister_groups(id),
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sister_group_notes_gid ON sister_group_notes(group_id, created_at)"
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS pharmacy_hike_simulations (
                 pharmacy_id TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
@@ -1099,6 +1130,66 @@ def remove_ignored_product(pharmacy_id: str, item_key: str) -> bool:
     with get_connection() as conn:
         cur = conn.execute(
             "DELETE FROM pharmacy_ignored_products WHERE pharmacy_id = ? AND item_key = ?",
+            (pharmacy_id, item_key),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def list_out_of_stock_items(pharmacy_id: str) -> List[dict]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, created_at
+            FROM pharmacy_out_of_stock_list
+            WHERE pharmacy_id = ?
+            ORDER BY created_at DESC, product_name ASC
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+    return [
+        {
+            "item_key": r["item_key"],
+            "barcode": r["barcode"],
+            "product_name": r["product_name"],
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def add_out_of_stock_item(pharmacy_id: str, barcode: str, product_name: str) -> dict:
+    clean_bc = (barcode or "-").strip() or "-"
+    clean_name = (product_name or "").strip()
+    if not clean_name:
+        raise ValueError("Ürün adı boş olamaz.")
+    item_key = make_product_item_key(clean_bc, clean_name)
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM pharmacy_out_of_stock_list WHERE pharmacy_id = ? AND item_key = ?",
+            (pharmacy_id, item_key),
+        )
+        conn.execute(
+            """
+            INSERT INTO pharmacy_out_of_stock_list (pharmacy_id, item_key, barcode, product_name, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (pharmacy_id, item_key, clean_bc, clean_name, now),
+        )
+        conn.commit()
+    return {
+        "item_key": item_key,
+        "barcode": clean_bc,
+        "product_name": clean_name,
+        "created_at": now,
+    }
+
+
+def remove_out_of_stock_item(pharmacy_id: str, item_key: str) -> bool:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM pharmacy_out_of_stock_list WHERE pharmacy_id = ? AND item_key = ?",
             (pharmacy_id, item_key),
         )
         conn.commit()
@@ -2225,3 +2316,163 @@ def get_dead_stock_source(pharmacy_id: str) -> dict:
         "stock_items": stock_items,
     }
 
+
+
+def _is_group_member(conn, group_id: str, pharmacy_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sister_group_members WHERE group_id = ? AND pharmacy_id = ?",
+        (group_id, pharmacy_id),
+    ).fetchone()
+    return row is not None
+
+
+def list_sister_group_notes(group_id: str, pharmacy_id: str, limit: int = 100) -> List[dict]:
+    with get_connection() as conn:
+        if not _is_group_member(conn, group_id, pharmacy_id):
+            raise PermissionError("Bu grubun notlarını görme yetkiniz yok.")
+        rows = conn.execute(
+            """
+            SELECT id, group_id, pharmacy_id, pharmacy_name, author_name, message, created_at
+            FROM sister_group_notes
+            WHERE group_id = ?
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (group_id, int(limit)),
+        ).fetchall()
+    result = [
+        {
+            "id": r["id"],
+            "group_id": r["group_id"],
+            "pharmacy_id": r["pharmacy_id"],
+            "pharmacy_name": r["pharmacy_name"],
+            "author_name": r["author_name"],
+            "message": r["message"],
+            "created_at": r["created_at"],
+            "is_mine": r["pharmacy_id"] == pharmacy_id,
+        }
+        for r in reversed(rows)
+    ]
+    return result
+
+
+def add_sister_group_note(
+    group_id: str,
+    pharmacy_id: str,
+    pharmacy_name: str,
+    author_name: str,
+    message: str,
+) -> dict:
+    clean_msg = (message or "").strip()
+    if not clean_msg:
+        raise ValueError("Mesaj boş olamaz.")
+    if len(clean_msg) > 1000:
+        raise ValueError("Mesaj en fazla 1000 karakter olabilir.")
+
+    note_id = str(uuid.uuid4())
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        if not _is_group_member(conn, group_id, pharmacy_id):
+            raise PermissionError("Bu gruba mesaj yazma yetkiniz yok.")
+        conn.execute(
+            """
+            INSERT INTO sister_group_notes
+                (id, group_id, pharmacy_id, pharmacy_name, author_name, message, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (note_id, group_id, pharmacy_id, (pharmacy_name or "").strip(), (author_name or "").strip(), clean_msg, now),
+        )
+        conn.commit()
+    return {
+        "id": note_id,
+        "group_id": group_id,
+        "pharmacy_id": pharmacy_id,
+        "pharmacy_name": (pharmacy_name or "").strip(),
+        "author_name": (author_name or "").strip(),
+        "message": clean_msg,
+        "created_at": now,
+        "is_mine": True,
+    }
+
+
+def delete_sister_group_note(note_id: str, group_id: str, pharmacy_id: str) -> bool:
+    with get_connection() as conn:
+        if not _is_group_member(conn, group_id, pharmacy_id):
+            raise PermissionError("Bu grubun notlarını düzenleme yetkiniz yok.")
+        cur = conn.execute(
+            "DELETE FROM sister_group_notes WHERE id = ? AND group_id = ? AND pharmacy_id = ?",
+            (note_id, group_id, pharmacy_id),
+        )
+        conn.commit()
+        return (cur.rowcount or 0) > 0
+
+
+def delete_pharmacy_completely(pharmacy_id: str) -> dict:
+    """Eczane hesabını ve bağlı TÜM verilerini tek transaction içinde kalıcı olarak siler."""
+    with get_connection() as conn:
+        ph = conn.execute("SELECT id, name FROM pharmacies WHERE id = ?", (pharmacy_id,)).fetchone()
+        if not ph:
+            raise LookupError("Eczane hesabı bulunamadı.")
+
+        admin_row = conn.execute(
+            "SELECT 1 FROM users WHERE pharmacy_id = ? AND role = 'admin' LIMIT 1",
+            (pharmacy_id,),
+        ).fetchone()
+        if admin_row:
+            raise ValueError("Yönetici hesabı silinemez.")
+
+        deleted_counts = {}
+
+        # Eczanenin notlarını ve grup üyeliklerini temizle
+        deleted_counts["sister_group_notes"] = conn.execute(
+            "DELETE FROM sister_group_notes WHERE pharmacy_id = ?", (pharmacy_id,)
+        ).rowcount or 0
+        deleted_counts["sister_group_members"] = conn.execute(
+            "DELETE FROM sister_group_members WHERE pharmacy_id = ?", (pharmacy_id,)
+        ).rowcount or 0
+
+        # Bu eczanenin kurduğu grupları kontrol et: üye kaldıysa devret, boşsa grubu sil
+        owned_groups = conn.execute(
+            "SELECT id FROM sister_groups WHERE created_by_pharmacy_id = ?", (pharmacy_id,)
+        ).fetchall()
+        deleted_groups = 0
+        for g in owned_groups:
+            gid = g["id"]
+            other = conn.execute(
+                "SELECT pharmacy_id FROM sister_group_members WHERE group_id = ? LIMIT 1",
+                (gid,),
+            ).fetchone()
+            if other:
+                conn.execute(
+                    "UPDATE sister_groups SET created_by_pharmacy_id = ? WHERE id = ?",
+                    (other["pharmacy_id"], gid),
+                )
+            else:
+                conn.execute("DELETE FROM sister_group_notes WHERE group_id = ?", (gid,))
+                conn.execute("DELETE FROM sister_groups WHERE id = ?", (gid,))
+                deleted_groups += 1
+        deleted_counts["sister_groups_removed"] = deleted_groups
+
+        # Diğer tüm eczane veri tabloları
+        for tbl in (
+            "pharmacy_stock_snapshot",
+            "pharmacy_ignored_products",
+            "pharmacy_out_of_stock_list",
+            "pharmacy_hike_simulations",
+            "pharmacy_seasonal_analysis",
+            "pharmacy_stock_history",
+            "pharmacy_monthly_sales",
+            "pharmacy_sales_history_meta",
+            "users",
+        ):
+            cur = conn.execute(f"DELETE FROM {tbl} WHERE pharmacy_id = ?", (pharmacy_id,))
+            deleted_counts[tbl] = cur.rowcount or 0
+
+        conn.execute("DELETE FROM pharmacies WHERE id = ?", (pharmacy_id,))
+        conn.commit()
+
+    return {
+        "pharmacy_id": pharmacy_id,
+        "pharmacy_name": ph["name"],
+        "deleted_counts": deleted_counts,
+    }

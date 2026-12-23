@@ -10,6 +10,9 @@ from app.core.config import settings
 from app.core.exceptions import ExcelProcessingError
 from app.core.security import get_current_user
 from app.db.database import (
+    add_sister_group_note,
+    delete_sister_group_note,
+    list_sister_group_notes,
     clear_pharmacy_stock_snapshot,
     create_sister_group,
     join_sister_group,
@@ -360,3 +363,55 @@ def export_joint_order(payload: ExportJointOrderRequest):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class GroupNoteCreateRequest(BaseModel):
+    group_id: str = Field(..., min_length=1)
+    message: str = Field(..., min_length=1, max_length=1000)
+
+
+@router.get("/notes")
+def get_group_notes(
+    group_id: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        items = list_sister_group_notes(group_id, current_user["pharmacy_id"])
+        return {"items": items, "count": len(items)}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/notes")
+def create_group_note(
+    payload: GroupNoteCreateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        note = add_sister_group_note(
+            group_id=payload.group_id,
+            pharmacy_id=current_user["pharmacy_id"],
+            pharmacy_name=current_user.get("pharmacy_name", ""),
+            author_name=current_user.get("full_name", ""),
+            message=payload.message,
+        )
+        return {"item": note, "message": "Not eklendi."}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/notes/{note_id}")
+def remove_group_note(
+    note_id: str,
+    group_id: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        removed = delete_sister_group_note(note_id, group_id, current_user["pharmacy_id"])
+        if not removed:
+            raise HTTPException(status_code=404, detail="Not bulunamadı veya silme yetkiniz yok.")
+        return {"message": "Not silindi."}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc

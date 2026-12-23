@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { fetchAdminPharmacies, updateAdminPharmacy } from "../api/adminApi";
+import { deleteAdminPharmacy, fetchAdminPharmacies, updateAdminPharmacy } from "../api/adminApi";
 
 export default function AdminPanelTab() {
   const [data, setData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [updatingId, setUpdatingId] = useState("");
 
   const loadPharmacies = async () => {
@@ -63,6 +64,26 @@ export default function AdminPanelTab() {
     }
   };
 
+
+  const handleDeleteAccount = async (item) => {
+    const confirmed = window.confirm(
+      `"${item.pharmacy_name}" (${item.email}) hesabı ve bu eczaneye ait TÜM veriler (stok, satış hafızası, yok listesi, grup üyelikleri, notlar) kalıcı olarak silinecek.\n\nBu işlem geri alınamaz. Devam etmek istiyor musunuz?`
+    );
+    if (!confirmed) return;
+    setUpdatingId(item.pharmacy_id);
+    setError("");
+    setSuccessMsg("");
+    try {
+      const res = await deleteAdminPharmacy(item.pharmacy_id);
+      setSuccessMsg(res.message || "Hesap silindi.");
+      await loadPharmacies();
+    } catch (err) {
+      setError(err.message || "Hesap silinemedi.");
+    } finally {
+      setUpdatingId("");
+    }
+  };
+
   return (
     <div>
       <section className="summary-grid" aria-label="Yönetici Özeti">
@@ -88,6 +109,11 @@ export default function AdminPanelTab() {
       {error && (
         <div className="alert alert-error" role="alert">
           <strong>Hata:</strong> {error}
+        </div>
+      )}
+      {successMsg && (
+        <div className="alert alert-success" role="status">
+          {successMsg}
         </div>
       )}
 
@@ -186,6 +212,15 @@ export default function AdminPanelTab() {
                             onClick={() => handleToggleActive(item)}
                           >
                             {item.is_active ? "Pasif Yap" : "Aktif Et"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            style={{ padding: "6px 10px", fontSize: "0.82rem", color: "#DC2626", borderColor: "#FCA5A5" }}
+                            disabled={updatingId === item.pharmacy_id}
+                            onClick={() => handleDeleteAccount(item)}
+                          >
+                            Hesabı Sil
                           </button>
                         </div>
                       ) : (

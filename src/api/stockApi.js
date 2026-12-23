@@ -380,3 +380,46 @@ export async function downloadDeadStockExcel(items) {
   return _downloadExcel("/stock/export-dead-stock", { items }, "eczane_hareketsiz_stok.xlsx");
 }
 
+
+
+export async function fetchOutOfStockList() {
+  const response = await fetch(`${API_BASE}/stock/out-of-stock`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Yok Listesi yüklenirken hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function addOutOfStockItem(barcode, productName) {
+  const response = await fetch(`${API_BASE}/stock/out-of-stock`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ..._authHeaders(),
+    },
+    body: JSON.stringify({
+      barcode: barcode || "-",
+      product_name: productName,
+    }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Ürün Yok Listesine eklenemedi.");
+  }
+  return response.json();
+}
+
+export async function removeOutOfStockItem(itemKey) {
+  const response = await fetch(
+    `${API_BASE}/stock/out-of-stock?item_key=${encodeURIComponent(itemKey)}`,
+    {
+      method: "DELETE",
+      headers: _authHeaders(),
+    }
+  );
+  if (!response.ok) {
+    await _handleError(response, "Ürün Yok Listesinden çıkarılamadı.");
+  }
+  return response.json();
+}

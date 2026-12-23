@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 
-export default function LowStockList({ items, threshold, isOpen, onToggle, onExport, isExporting, sisterMatches = {}, onIgnore }) {
+export default function LowStockList({ items, threshold, isOpen, onToggle, onExport, isExporting, sisterMatches = {}, onIgnore, onAddOutOfStock, outOfStockKeys = new Set() }) {
   const [search, setSearch] = useState("");
 
   const filteredItems = useMemo(() => {
@@ -101,6 +101,7 @@ export default function LowStockList({ items, threshold, isOpen, onToggle, onExp
                     <th>Ürün Adı</th>
                     <th style={{ textAlign: "center" }}>Mevcut Stok</th>
                     {Object.keys(sisterMatches).length > 0 && <th>Kardeş Eczane Stoğu</th>}
+                    {onAddOutOfStock && <th style={{ textAlign: "center" }}>Yok Listesi</th>}
                     {onIgnore && <th style={{ textAlign: "center" }}>Gizle</th>}
                   </tr>
                 </thead>
@@ -127,6 +128,28 @@ export default function LowStockList({ items, threshold, isOpen, onToggle, onExp
                                   </span>
                                 ))}
                               </div>
+                            );
+                          })()}
+                        </td>
+                      )}
+                      {onAddOutOfStock && (
+                        <td style={{ textAlign: "center" }}>
+                          {(() => {
+                            const bc = (item.barcode || "-").trim().toLowerCase();
+                            const nm = (item.product_name || "").trim().toLocaleLowerCase("tr-TR");
+                            const key = bc && bc !== "-" ? `bc:${bc}` : `nm:${nm}`;
+                            const added = outOfStockKeys.has(key);
+                            return (
+                              <button
+                                type="button"
+                                className={`btn ${added ? "btn-outline" : "btn-primary"}`}
+                                style={{ padding: "3px 8px", fontSize: "0.75rem", whiteSpace: "nowrap" }}
+                                disabled={added}
+                                title={added ? "Zaten Yok Listesinde" : "Tek tıkla Yok Listesine ekle"}
+                                onClick={() => onAddOutOfStock(item)}
+                              >
+                                {added ? "Listede ✓" : "+ Yok Listesi"}
+                              </button>
                             );
                           })()}
                         </td>

@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { matchSisterStock } from "../api/sisterApi";
 
 function computeFreshnessStats(sisterGroupStatus) {
   const groups = sisterGroupStatus?.groups || (sisterGroupStatus?.group ? [sisterGroupStatus.group] : []);
@@ -59,9 +60,37 @@ export default function DashboardTab({
   ignoredProducts = [],
   sisterGroupStatus,
   historyStatus,
+  outOfStockItems = [],
+  onRemoveOutOfStock,
   onNavigateTab,
 }) {
   const freshness = useMemo(() => computeFreshnessStats(sisterGroupStatus), [sisterGroupStatus]);
+  const [yokOpen, setYokOpen] = useState(false);
+  const [yokMatches, setYokMatches] = useState({});
+  const [yokInGroup, setYokInGroup] = useState(null);
+  const [yokLoading, setYokLoading] = useState(false);
+
+  useEffect(() => {
+    if (!yokOpen || outOfStockItems.length === 0) return;
+    let cancelled = false;
+    setYokLoading(true);
+    matchSisterStock(outOfStockItems.map((it) => ({ barcode: it.barcode, product_name: it.product_name })))
+      .then((res) => {
+        if (cancelled) return;
+        setYokInGroup(Boolean(res?.in_group));
+        setYokMatches(res?.matches || {});
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setYokMatches({});
+      })
+      .finally(() => {
+        if (!cancelled) setYokLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [yokOpen, outOfStockItems]);
 
   const attentionItems = useMemo(() => {
     const items = [];
@@ -242,6 +271,105 @@ export default function DashboardTab({
           </span>
           <span className="card-hint">&quot;Bir Daha Önerme&quot; listesi</span>
         </div>
+      </section>
+
+      <section className="panel" aria-label="Yok Listesi" style={{ marginBottom: "16px", padding: "14px 20px" }}>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={yokOpen}
+          onClick={() => setYokOpen((o) => !o)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setYokOpen((o) => !o);
+            }
+          }}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "12px",
+            flexWrap: "wrap",
+            cursor: "pointer",
+            userSelect: "none",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <h2 className="table-title" style={{ margin: 0 }}>
+              Yok Listesi
+            </h2>
+            <span className={`stock-badge ${outOfStockItems.length > 0 ? "zero" : "neutral"}`}>
+              {outOfStockItems.length} ürün
+            </span>
+          </div>
+          <span style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--navy)" }}>
+            {yokOpen ? "Kapat ▲" : "Listeyi Aç ▼"}
+          </span>
+        </div>
+
+        {yokOpen && (
+          <div style={{ marginTop: "14px" }}>
+            {outOfStockItems.length === 0 ? (
+              <div className="alert alert-success" style={{ marginBottom: 0 }}>
+                Yok Listeniz boş. Günlük Sipariş bölümünden tek tıkla ürün ekleyebilirsiniz.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {outOfStockItems.map((it) => {
+                  const k1 = `${(it.barcode || "-").toLowerCase()}||${(it.product_name || "").toLocaleLowerCase("tr-TR")}`;
+                  const k2 = `${(it.barcode || "-").toLowerCase()}||${(it.product_name || "").toLowerCase()}`;
+                  const list = yokMatches[k1] || yokMatches[k2] || [];
+                  return (
+                    <div
+                      key={it.item_key}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid var(--border)",
+                        background: "var(--bg)",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: 0, flex: "1 1 200px" }}>
+                        <strong style={{ fontSize: "0.92rem", color: "var(--text)" }}>{it.product_name}</strong>
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                          {yokLoading ? (
+                            <span className="card-hint">Kardeş eczane stokları kontrol ediliyor...</span>
+                          ) : list.length > 0 ? (
+                            list.map((m, mi) => (
+                              <span key={`${m.pharmacy_id}-${mi}`} className="stock-badge recommended">
+                                {m.pharmacy_name}: {m.stock} adet
+                              </span>
+                            ))
+                          ) : yokInGroup === false ? (
+                            <span className="card-hint">Kardeş eczane grubu yok</span>
+                          ) : (
+                            <span className="card-hint">Kardeş eczanelerde stok yok</span>
+                          )}
+                        </div>
+                      </div>
+                      {onRemoveOutOfStock && (
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                          onClick={() => onRemoveOutOfStock(it.item_key)}
+                        >
+                          Çıkar
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="panel" aria-label="Dikkat Gerektirenler">

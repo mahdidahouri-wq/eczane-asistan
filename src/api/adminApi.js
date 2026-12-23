@@ -28,3 +28,16 @@ export async function updateAdminPharmacy(pharmacyId, payload) {
   }
   return data;
 }
+
+
+export async function deleteAdminPharmacy(pharmacyId) {
+  const response = await fetch(`${API_BASE}/admin/pharmacies/${encodeURIComponent(pharmacyId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${getAuthToken()}` },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || "Eczane hesabı silinemedi.");
+  }
+  return data;
+}

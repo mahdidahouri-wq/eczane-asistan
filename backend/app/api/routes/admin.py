@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.core.security import require_admin
-from app.db.database import list_all_pharmacies, update_pharmacy_account
+from app.db.database import delete_pharmacy_completely, list_all_pharmacies, update_pharmacy_account
 
 router = APIRouter(
     prefix="/admin",
@@ -93,3 +93,18 @@ async def patch_pharmacy(pharmacy_id: str, payload: UpdatePharmacyRequest):
         email=updated["email"],
         role=updated["role"],
     )
+
+
+@router.delete("/pharmacies/{pharmacy_id}")
+async def delete_pharmacy(pharmacy_id: str):
+    """Üye eczane hesabını ve tüm verilerini kalıcı olarak siler."""
+    try:
+        result = delete_pharmacy_completely(pharmacy_id)
+        return {
+            "message": f"'{result['pharmacy_name']}' hesabı ve tüm verileri kalıcı olarak silindi.",
+            **result,
+        }
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

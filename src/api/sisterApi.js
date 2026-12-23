@@ -162,3 +162,38 @@ export async function downloadJointOrderExcel(targetDays, items) {
   a.remove();
   window.URL.revokeObjectURL(url);
 }
+
+
+export async function fetchSisterGroupNotes(groupId) {
+  const response = await fetch(
+    `${API_BASE}/sister/notes?group_id=${encodeURIComponent(groupId)}`,
+    { headers: _authHeaders() }
+  );
+  if (!response.ok) {
+    await _handleError(response, "Grup notları yüklenemedi.");
+  }
+  return response.json();
+}
+
+export async function postSisterGroupNote(groupId, message) {
+  const response = await fetch(`${API_BASE}/sister/notes`, {
+    method: "POST",
+    headers: _authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ group_id: groupId, message }),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Mesaj gönderilemedi.");
+  }
+  return response.json();
+}
+
+export async function deleteSisterGroupNote(noteId, groupId) {
+  const response = await fetch(
+    `${API_BASE}/sister/notes/${encodeURIComponent(noteId)}?group_id=${encodeURIComponent(groupId)}`,
+    { method: "DELETE", headers: _authHeaders() }
+  );
+  if (!response.ok) {
+    await _handleError(response, "Not silinemedi.");
+  }
+  return response.json();
+}

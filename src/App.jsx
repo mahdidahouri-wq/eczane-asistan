@@ -7,7 +7,10 @@ import {
   downloadOrderExcel,
   fetchIgnoredProducts,
   fetchThresholdSuggestions,
+  addOutOfStockItem,
+  fetchOutOfStockList,
   ignoreProduct,
+  removeOutOfStockItem,
   unignoreProduct,
 } from "./api/stockApi";
 import { fetchSisterGroupStatus, matchSisterStock, syncSisterStockExcel } from "./api/sisterApi";
@@ -31,6 +34,7 @@ import DashboardTab from "./components/DashboardTab";
 import SalesHistoryOnboarding from "./components/SalesHistoryOnboarding";
 import AnnualHistoryTab from "./components/AnnualHistoryTab";
 import DeadStockTab from "./components/DeadStockTab";
+import CapsuleLoader from "./components/CapsuleLoader";
 
 const TAB_LABELS = {
   dashboard: "Ana Pano",
@@ -99,6 +103,7 @@ export default function App() {
   const [isSharingSister, setIsSharingSister] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
   const [ignoredProducts, setIgnoredProducts] = useState([]);
+  const [outOfStockItems, setOutOfStockItems] = useState([]);
   const [thresholdSuggestions, setThresholdSuggestions] = useState([]);
   const [error, setError] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -110,6 +115,7 @@ export default function App() {
         if (u) {
           fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {});
           fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
+          fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {});
           fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
           setHistoryChecking(true);
           fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false));
@@ -151,6 +157,7 @@ export default function App() {
     setShareMessage("");
     setSisterGroupStatus({ in_group: false, group: null });
     setIgnoredProducts([]);
+    setOutOfStockItems([]);
     setThresholdSuggestions([]);
     setHistoryStatus(null);
     setHistoryChecking(false);
@@ -259,6 +266,36 @@ export default function App() {
     }
   };
 
+
+  const outOfStockKeys = React.useMemo(
+    () => new Set(outOfStockItems.map((x) => x.item_key)),
+    [outOfStockItems]
+  );
+
+  const handleAddOutOfStock = async (item) => {
+    setError("");
+    setShareMessage("");
+    try {
+      const res = await addOutOfStockItem(item.barcode, item.product_name);
+      setShareMessage(res.message);
+      fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {});
+    } catch (err) {
+      setError(err.message || "Ürün Yok Listesine eklenemedi.");
+    }
+  };
+
+  const handleRemoveOutOfStock = async (itemKey) => {
+    setError("");
+    setShareMessage("");
+    try {
+      const res = await removeOutOfStockItem(itemKey);
+      setShareMessage(res.message);
+      setOutOfStockItems((prev) => prev.filter((x) => x.item_key !== itemKey));
+    } catch (err) {
+      setError(err.message || "Ürün Yok Listesinden çıkarılamadı.");
+    }
+  };
+
   const handleRestoreIgnored = async (itemKey) => {
     setError("");
     setShareMessage("");
@@ -354,6 +391,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <CapsuleLoader />
       <Header
         canInstallPwa={Boolean(installPrompt)}
         onInstallPwa={handleInstallPwa}
@@ -391,7 +429,7 @@ export default function App() {
             <AuthScreen
               initialMode={authView}
               onBack={null}
-              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
+              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
             />
           ) : (
             <LandingPage onOpenAuth={(mode) => { setAuthView(mode); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
@@ -468,6 +506,8 @@ export default function App() {
                 ignoredProducts={ignoredProducts}
                 sisterGroupStatus={sisterGroupStatus}
                 historyStatus={historyStatus}
+                outOfStockItems={outOfStockItems}
+                onRemoveOutOfStock={handleRemoveOutOfStock}
                 onNavigateTab={(tab) => {
                   navigateToTab(tab === "runout" ? "daily" : tab);
                 }}
@@ -567,6 +607,8 @@ export default function App() {
                     isExporting={isExporting}
                     sisterMatches={sisterMatches}
                     onIgnore={handleIgnoreProduct}
+                    onAddOutOfStock={handleAddOutOfStock}
+                    outOfStockKeys={outOfStockKeys}
                   />
                 )}
 
@@ -580,6 +622,8 @@ export default function App() {
                     isExporting={isExportingLow}
                     sisterMatches={sisterMatches}
                     onIgnore={handleIgnoreProduct}
+                    onAddOutOfStock={handleAddOutOfStock}
+                    outOfStockKeys={outOfStockKeys}
                   />
                 )}
 
