@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { loginUser, registerUser } from "../api/authApi";
 
-export default function AuthScreen({ onAuthenticated }) {
-  const [mode, setMode] = useState("login");
+export default function AuthScreen({ onAuthenticated, initialMode = "login", onBack = null }) {
+  const [mode, setMode] = useState(initialMode);
   const [pharmacyName, setPharmacyName] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -35,6 +35,26 @@ export default function AuthScreen({ onAuthenticated }) {
   return (
     <div className="auth-wrapper">
       <div className="auth-card">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            style={{
+              background: "none",
+              border: "none",
+              color: "var(--text-muted)",
+              fontSize: "0.84rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              padding: "0 0 12px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+            }}
+          >
+            ← Tanıtım Sayfasına Dön
+          </button>
+        )}
         <div className="auth-tabs">
           <button
             type="button"

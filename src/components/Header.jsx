@@ -9,6 +9,7 @@ export default function Header({
   onOpenAdmin,
   darkMode = false,
   onToggleDarkMode,
+  onOpenAuth = null,
 }) {
   const trialText =
     user && user.plan === "trial" && user.trial_days_left !== null && user.trial_days_left !== undefined
@@ -37,6 +38,15 @@ export default function Header({
           </div>
         </div>
 
+        {!user && onOpenAuth && (
+          <nav className="header-nav-links" aria-label="Tanıtım">
+            <a href="#ozellikler">Özellikler</a>
+            <a href="#nasil-calisir">Nasıl Çalışır?</a>
+            <a href="#guvenlik">Güvenlik</a>
+            <a href="#sss">SSS</a>
+          </nav>
+        )}
+
         <div className="header-actions">
           {canInstallPwa && (
             <button type="button" className="pwa-install-btn" onClick={onInstallPwa}>
@@ -63,6 +73,24 @@ export default function Header({
             <button type="button" className="pwa-install-btn" onClick={onOpenAccount}>
               Hesabım
             </button>
+          )}
+          {!user && onOpenAuth && (
+            <>
+              <button
+                type="button"
+                className="pwa-install-btn"
+                onClick={() => onOpenAuth("login")}
+              >
+                Giriş Yap
+              </button>
+              <button
+                type="button"
+                className="header-cta-btn"
+                onClick={() => onOpenAuth("register")}
+              >
+                Ücretsiz Dene
+              </button>
+            </>
           )}
           {user && (
             <button type="button" className="pwa-install-btn" onClick={onLogout}>
