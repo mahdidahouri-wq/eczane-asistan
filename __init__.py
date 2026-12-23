@@ -1,1 +1,1 @@
-"""İş mantığı servisleri."""
+"""Backend test paketi."""

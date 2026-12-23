@@ -128,6 +128,13 @@ class HikeSimulationSummary(BaseModel):
     skipped_slow_count: int = 0
     skipped_stocked_count: int = 0
     excluded_count: int = 0
+    data_source: str = "file"
+    target_months: List[int] = Field(default_factory=list)
+    auto_filled_slow_count: int = 0
+    budget_shortfall_reason: Optional[str] = None
+    stock_source: str = "none"
+    stock_matched_count: int = 0
+    sister_stock_total_count: int = 0
 
 
 class HikeSimulationResponse(BaseModel):

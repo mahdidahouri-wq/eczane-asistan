@@ -366,3 +366,57 @@ def generate_runout_excel(items) -> bytes:
     output = io.BytesIO()
     wb.save(output)
     return output.getvalue()
+
+def generate_dead_stock_excel(items: list) -> bytes:
+    """Hareketsiz / yavaş dönen stok listesini Excel olarak dışa aktarır."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Hareketsiz Stok"
+
+    headers = [
+        "Barkod",
+        "Ürün Adı",
+        "Durum",
+        "Güncel Stok",
+        "Dönem Satış",
+        "Aylık Ort.",
+        "Eritme (Gün)",
+        "Birim Maliyet (TL)",
+        "Bağlı Sermaye (TL)",
+        "Yıllık Fırsat Maliyeti (TL)",
+        "Kardeş Eczane Talep/Ay",
+        "Önerilen Aksiyon",
+    ]
+    ws.append(headers)
+    header_fill = PatternFill(start_color="0F294A", end_color="0F294A", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True)
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    for it in items:
+        d = it if isinstance(it, dict) else it.model_dump()
+        ws.append([
+            d.get("barcode", "-"),
+            d.get("product_name", ""),
+            d.get("status_label", ""),
+            d.get("current_stock", 0),
+            d.get("period_sold", 0),
+            d.get("monthly_sales_avg", 0),
+            d.get("days_of_cover") if d.get("days_of_cover") is not None else "Satış yok",
+            d.get("unit_cost_tl", 0),
+            d.get("tied_capital_tl", 0),
+            d.get("opportunity_cost_annual_tl", 0),
+            d.get("sister_demand_monthly", 0),
+            d.get("action", ""),
+        ])
+
+    widths = [18, 38, 22, 12, 12, 12, 14, 16, 18, 22, 20, 28]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(idx)].width = w
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
