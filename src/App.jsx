@@ -18,6 +18,7 @@ import { fetchSalesHistoryStatus } from "./api/historyApi";
 import { createPayment, deletePayment, fetchPayments, togglePaymentPaid } from "./api/paymentsApi";
 import Header from "./components/Header";
 import SidebarNav from "./components/SidebarNav";
+import ToastHost from "./components/ToastHost";
 import AuthScreen from "./components/AuthScreen";
 import LandingPage from "./components/LandingPage";
 import SummaryCards from "./components/SummaryCards";
@@ -105,6 +106,16 @@ export default function App() {
   const [unreadNotes, setUnreadNotes] = useState({ total_unread: 0, by_group: {} });
   const [isSharingSister, setIsSharingSister] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
+  const [toasts, setToasts] = useState([]);
+  const dismissToast = (id) => setToasts((prev) => prev.filter((t) => t.id !== id));
+  const notify = (message, type = "success") => {
+    if (!message) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3500);
+  };
   const [ignoredProducts, setIgnoredProducts] = useState([]);
   const [outOfStockItems, setOutOfStockItems] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -238,7 +249,9 @@ export default function App() {
     } catch (err) {
       setAnalysis(null);
       setOpenSection(null);
-      setError(err.message || "Dosya işlenirken beklenmeyen bir hata oluştu.");
+      const msg = err.message || "Dosya işlenirken beklenmeyen bir hata oluştu.";
+      setError(msg);
+      notify(msg, "error");
     } finally {
       setIsLoading(false);
     }
@@ -252,9 +265,12 @@ export default function App() {
     try {
       const res = await syncSisterStockExcel(lastStockFile);
       setShareMessage(res.message);
+      notify(res.message, "success");
       fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {});
     } catch (err) {
-      setError(err.message || "Stok grupla paylaşılamadı.");
+      const msg = err.message || "Stok grupla paylaşılamadı.";
+      setError(msg);
+      notify(msg, "error");
     } finally {
       setIsSharingSister(false);
     }
@@ -274,6 +290,7 @@ export default function App() {
     try {
       const res = await ignoreProduct(item.barcode, item.product_name);
       setShareMessage(res.message);
+      notify(res.message, "success");
       setAnalysis((prev) => {
         if (!prev) return prev;
         const nextZero = (prev.order_list || []).filter((x) => !_matchesItem(x, item));
@@ -308,9 +325,12 @@ export default function App() {
     try {
       const res = await addOutOfStockItem(item.barcode, item.product_name);
       setShareMessage(res.message);
+      notify(res.message, "success");
       fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {});
     } catch (err) {
-      setError(err.message || "Ürün Yok Listesine eklenemedi.");
+      const msg = err.message || "Ürün Yok Listesine eklenemedi.";
+      setError(msg);
+      notify(msg, "error");
     }
   };
 
@@ -332,7 +352,9 @@ export default function App() {
         setPayments((prev) => prev.map((p) => (p.id === paymentId ? res.item : p)));
       }
     } catch (err) {
-      setError(err.message || "Ödeme durumu güncellenemedi.");
+      const msg = err.message || "Ödeme durumu güncellenemedi.";
+      setError(msg);
+      notify(msg, "error");
     }
   };
 
@@ -341,8 +363,11 @@ export default function App() {
     try {
       await deletePayment(paymentId);
       setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+      notify("Ödeme silindi.", "info");
     } catch (err) {
-      setError(err.message || "Ödeme silinemedi.");
+      const msg = err.message || "Ödeme silinemedi.";
+      setError(msg);
+      notify(msg, "error");
     }
   };
 
@@ -352,9 +377,12 @@ export default function App() {
     try {
       const res = await removeOutOfStockItem(itemKey);
       setShareMessage(res.message);
+      notify(res.message, "success");
       setOutOfStockItems((prev) => prev.filter((x) => x.item_key !== itemKey));
     } catch (err) {
-      setError(err.message || "Ürün Yok Listesinden çıkarılamadı.");
+      const msg = err.message || "Ürün Yok Listesinden çıkarılamadı.";
+      setError(msg);
+      notify(msg, "error");
     }
   };
 
@@ -364,6 +392,7 @@ export default function App() {
     try {
       const res = await unignoreProduct(itemKey);
       setShareMessage(res.message);
+      notify(res.message, "success");
       fetchIgnoredProducts().then((r) => setIgnoredProducts(r.items || [])).catch(() => {});
       fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
     } catch (err) {
@@ -377,6 +406,7 @@ export default function App() {
     try {
       const res = await applyThresholdSuggestion(itemKey, threshold);
       setShareMessage(res.message);
+      notify(res.message, "success");
       fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
     } catch (err) {
       setError(err.message || "Eşik kaydedilemedi.");
@@ -389,6 +419,7 @@ export default function App() {
     try {
       const res = await dismissThresholdSuggestion(itemKey);
       setShareMessage(res.message);
+      notify(res.message, "success");
       fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
     } catch (err) {
       setError(err.message || "Öneri yoksayılamadı.");
@@ -688,6 +719,8 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <ToastHost toasts={toasts} onDismiss={dismissToast} />
 
       <footer className="footer">
         Eczane Asistan • Hasta ve reçete verisi toplanmaz • Dosyalarınız güvenle işlenir

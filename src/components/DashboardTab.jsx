@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { matchSisterStock } from "../api/sisterApi";
 import PaymentCalendarPanel from "./PaymentCalendarPanel";
+import BarcodeLookupPanel from "./BarcodeLookupPanel";
 
 function computeFreshnessStats(sisterGroupStatus) {
   const groups = sisterGroupStatus?.groups || (sisterGroupStatus?.group ? [sisterGroupStatus.group] : []);
@@ -73,6 +74,33 @@ export default function DashboardTab({
   const [yokOpen, setYokOpen] = useState(false);
   const [yokMatches, setYokMatches] = useState({});
   const [yokInGroup, setYokInGroup] = useState(null);
+  const [dutyDate, setDutyDate] = useState(() => {
+    try {
+      return window.localStorage.getItem("eczane_next_duty_date") || "";
+    } catch {
+      return "";
+    }
+  });
+
+  const handleDutyDateChange = (val) => {
+    setDutyDate(val);
+    try {
+      if (val) window.localStorage.setItem("eczane_next_duty_date", val);
+      else window.localStorage.removeItem("eczane_next_duty_date");
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const dutyInfo = useMemo(() => {
+    if (!dutyDate || dutyDate.length < 10) return null;
+    const now = new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const [y, m, d] = dutyDate.split("-").map(Number);
+    const target = new Date(y, m - 1, d);
+    const diffDays = Math.round((target - todayMid) / 86400000);
+    return { diffDays, formatted: `${String(d).padStart(2, "0")}.${String(m).padStart(2, "0")}.${y}` };
+  }, [dutyDate]);
   const [yokLoading, setYokLoading] = useState(false);
 
   useEffect(() => {
@@ -171,8 +199,23 @@ export default function DashboardTab({
       });
     }
 
+    if (dutyInfo && dutyInfo.diffDays >= 0 && dutyInfo.diffDays <= 2) {
+      const msg =
+        dutyInfo.diffDays === 0
+          ? `Bugün nöbet gününüz (${dutyInfo.formatted}).`
+          : dutyInfo.diffDays === 1
+          ? `Nöbete 1 gün kaldı (${dutyInfo.formatted}).`
+          : `Nöbete 2 gün kaldı (${dutyInfo.formatted}).`;
+      items.unshift({
+        tone: "warning",
+        text: msg,
+        actionLabel: "Nöbet Hazırlığı",
+        tab: "duty",
+      });
+    }
+
     return items;
-  }, [analysis, thresholdSuggestions, freshness, user, payments]);
+  }, [analysis, thresholdSuggestions, freshness, user, payments, dutyInfo]);
 
   return (
     <div>
@@ -445,6 +488,55 @@ export default function DashboardTab({
           </div>
         )}
       </section>
+
+      {/* Nöbet Günü Hatırlatıcısı */}
+      <section className="panel duty-strip" aria-label="Nöbet Günü Hatırlatıcısı">
+        <div className="duty-strip-left">
+          <span className="duty-strip-title">Nöbet Günü Hatırlatıcısı</span>
+          {dutyInfo ? (
+            <span className={`duty-strip-status ${dutyInfo.diffDays >= 0 && dutyInfo.diffDays <= 2 ? "soon" : ""}`}>
+              {dutyInfo.diffDays < 0
+                ? `Seçili tarih geçti (${dutyInfo.formatted})`
+                : dutyInfo.diffDays === 0
+                ? `Nöbet bugün (${dutyInfo.formatted})`
+                : dutyInfo.diffDays === 1
+                ? `Nöbete 1 gün kaldı (${dutyInfo.formatted})`
+                : `Nöbete ${dutyInfo.diffDays} gün kaldı (${dutyInfo.formatted})`}
+            </span>
+          ) : (
+            <span className="duty-strip-status">Yaklaşan nöbet tarihinizi seçin, 2 gün kala uyarı alalım.</span>
+          )}
+        </div>
+        <div className="duty-strip-controls">
+          <input
+            type="date"
+            className="search-input duty-date-input"
+            aria-label="Nöbet tarihi"
+            value={dutyDate}
+            onChange={(e) => handleDutyDateChange(e.target.value)}
+          />
+          {dutyDate && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: "6px 10px", fontSize: "0.8rem" }}
+              onClick={() => handleDutyDateChange("")}
+            >
+              Temizle
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ padding: "6px 12px", fontSize: "0.82rem" }}
+            onClick={() => onNavigateTab("duty")}
+          >
+            Nöbet Hazırlığı
+          </button>
+        </div>
+      </section>
+
+      <BarcodeLookupPanel analysis={analysis} outOfStockItems={outOfStockItems} />
 
       <PaymentCalendarPanel
         payments={payments}

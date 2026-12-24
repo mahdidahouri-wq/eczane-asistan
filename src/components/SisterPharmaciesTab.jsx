@@ -144,7 +144,7 @@ function distributeMfShares(memberNeeds, totalMf) {
   return shares;
 }
 
-export default function SisterPharmaciesTab({ onGroupChange }) {
+export default function SisterPharmaciesTab({ onGroupChange, unreadByGroup = {}, onNotesRead }) {
   const fileInputRef = useRef(null);
   const [status, setStatus] = useState(null);
   const [selectedGroupId, setSelectedGroupId] = useState("");
@@ -1201,6 +1201,8 @@ export default function SisterPharmaciesTab({ onGroupChange }) {
         <SisterGroupNotesBubble
           groupId={activeGroup.group_id}
           groupName={activeGroup.name}
+          unreadCount={unreadByGroup[activeGroup.group_id] || 0}
+          onNotesRead={onNotesRead}
         />
       )}
     </div>

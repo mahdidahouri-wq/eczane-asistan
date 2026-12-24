@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   deleteSisterGroupNote,
   fetchSisterGroupNotes,
+  markSisterGroupNotesRead,
   postSisterGroupNote,
 } from "../api/sisterApi";
 
@@ -18,7 +19,7 @@ function formatTime(iso) {
   });
 }
 
-export default function SisterGroupNotesBubble({ groupId, groupName }) {
+export default function SisterGroupNotesBubble({ groupId, groupName, unreadCount = 0, onNotesRead }) {
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState([]);
   const [draft, setDraft] = useState("");
@@ -34,6 +35,8 @@ export default function SisterGroupNotesBubble({ groupId, groupName }) {
     try {
       const res = await fetchSisterGroupNotes(groupId);
       setNotes(res?.items || []);
+      await markSisterGroupNotesRead(groupId).catch(() => {});
+      if (onNotesRead) onNotesRead(groupId);
     } catch (err) {
       setError(err.message || "Notlar yüklenemedi.");
     } finally {
@@ -200,6 +203,11 @@ export default function SisterGroupNotesBubble({ groupId, groupName }) {
       >
         <span aria-hidden="true">{open ? "✕" : "💬"}</span>
         <span>{open ? "Kapat" : "Grup Notları"}</span>
+        {!open && unreadCount > 0 && (
+          <span className="unread-badge" aria-label={`${unreadCount} okunmamış mesaj`}>
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
       </button>
     </>
   );

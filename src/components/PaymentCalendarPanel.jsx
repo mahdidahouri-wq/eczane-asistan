@@ -9,6 +9,7 @@ const PAYEE_PRESETS = [
 ];
 
 const WEEKDAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+const DIST_COLORS = ["#1d4ed8", "#0f766e", "#d97706", "#7c3aed", "#dc2626", "#475569"];
 
 function getTodayStr() {
   const d = new Date();
@@ -88,6 +89,29 @@ export default function PaymentCalendarPanel({
     }
     return { overdueSum, overdueCount, weekSum, weekCount, monthTotal, paidSum, paidCount };
   }, [payments, todayStr, weekEndStr, monthFilter]);
+
+  const depotDistribution = useMemo(() => {
+    const map = new Map();
+    let total = 0;
+    for (const p of payments) {
+      if (!p.due_date.startsWith(monthFilter)) continue;
+      const name = String(p.payee || "Diğer").trim() || "Diğer";
+      const amt = Number(p.amount || 0);
+      total += amt;
+      map.set(name, (map.get(name) || 0) + amt);
+    }
+    if (total <= 0) return { total: 0, items: [] };
+    const items = Array.from(map.entries())
+      .map(([name, amount], idx) => ({
+        name,
+        amount,
+        pct: Math.round((amount / total) * 100),
+        color: DIST_COLORS[idx % DIST_COLORS.length],
+      }))
+      .sort((a, b) => b.amount - a.amount)
+      .map((it, idx) => ({ ...it, color: DIST_COLORS[idx % DIST_COLORS.length] }));
+    return { total, items };
+  }, [payments, monthFilter]);
 
   const filteredList = useMemo(() => {
     return payments.filter((p) => {
@@ -218,6 +242,36 @@ export default function PaymentCalendarPanel({
               <span className="card-hint">{stats.paidCount} ödendi</span>
             </div>
           </div>
+
+          {/* Depo Bazlı Ödeme Dağılımı */}
+          {depotDistribution.items.length > 0 && (
+            <div className="payment-dist-box">
+              <div className="payment-dist-header">
+                <span>Depo Bazlı Dağılım ({monthFilter})</span>
+                <strong>{formatTl(depotDistribution.total)}</strong>
+              </div>
+              <div className="payment-dist-bar" role="img" aria-label="Depo bazlı ödeme dağılımı">
+                {depotDistribution.items.map((it) => (
+                  <div
+                    key={it.name}
+                    className="payment-dist-seg"
+                    style={{ width: `${Math.max(it.pct, 2)}%`, background: it.color }}
+                    title={`${it.name}: %${it.pct} (${formatTl(it.amount)})`}
+                  />
+                ))}
+              </div>
+              <div className="payment-dist-legend">
+                {depotDistribution.items.map((it) => (
+                  <span key={it.name} className="payment-dist-chip">
+                    <i style={{ background: it.color }} />
+                    <span>{it.name}</span>
+                    <strong>%{it.pct}</strong>
+                    <span className="payment-dist-amt">{formatTl(it.amount)}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Hızlı Ödeme Ekleme */}
           <form onSubmit={handleSubmit} className="payment-form">
@@ -388,8 +442,13 @@ export default function PaymentCalendarPanel({
 
           {/* Vade Sıralı Liste */}
           {filteredList.length === 0 ? (
-            <div className="alert alert-success" style={{ marginBottom: 0 }}>
-              Bu filtrede kayıtlı ödeme bulunmuyor.
+            <div className="empty-state">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="17" rx="2" />
+                <path d="M8 2v4M16 2v4M3 10h18" />
+              </svg>
+              <p className="empty-state-title">Bu filtrede kayıtlı ödeme yok</p>
+              <p className="empty-state-desc">Yukarıdaki formdan birkaç saniyede depo ödemesi ekleyebilir veya filtreyi değiştirebilirsiniz.</p>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>

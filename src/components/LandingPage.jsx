@@ -209,15 +209,25 @@ export default function LandingPage({ onOpenAuth }) {
               <span className="mock-live-badge">● Aktif</span>
             </div>
 
-            <div
-              className="hero-carousel-viewport"
-              onTouchStart={handleTouchStart}
-              onTouchEnd={handleTouchEnd}
-            >
-              <div
-                className="hero-carousel-track"
-                style={{ transform: `translateX(-${slideIdx * 100}%)` }}
+            <div className="hero-carousel-shell">
+              <button
+                type="button"
+                className="hero-carousel-side-btn prev"
+                onClick={goPrevSlide}
+                aria-label="Önceki görsel"
               >
+                ‹
+              </button>
+
+              <div
+                className="hero-carousel-viewport"
+                onTouchStart={handleTouchStart}
+                onTouchEnd={handleTouchEnd}
+              >
+                <div
+                  className="hero-carousel-track"
+                  style={{ transform: `translateX(-${slideIdx * 100}%)` }}
+                >
                 {/* Slide 1: Zam & Satış Hızı */}
                 <div className="hero-carousel-slide">
                   <div className="mock-kpi-grid">
@@ -432,38 +442,29 @@ export default function LandingPage({ onOpenAuth }) {
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="hero-carousel-controls">
               <button
                 type="button"
-                className="hero-carousel-btn"
-                onClick={goPrevSlide}
-                aria-label="Önceki görsel"
-              >
-                ‹
-              </button>
-              <div className="hero-carousel-dots" role="tablist" aria-label="Önizleme görselleri">
-                {SLIDE_TITLES.map((title, idx) => (
-                  <button
-                    key={title}
-                    type="button"
-                    role="tab"
-                    aria-selected={slideIdx === idx}
-                    aria-label={title}
-                    className={`hero-carousel-dot ${slideIdx === idx ? "active" : ""}`}
-                    onClick={() => setSlideIdx(idx)}
-                  />
-                ))}
-              </div>
-              <button
-                type="button"
-                className="hero-carousel-btn"
+                className="hero-carousel-side-btn next"
                 onClick={goNextSlide}
                 aria-label="Sonraki görsel"
               >
                 ›
               </button>
+            </div>
+
+            <div className="hero-carousel-dots hero-carousel-dots-only" role="tablist" aria-label="Önizleme görselleri">
+              {SLIDE_TITLES.map((title, idx) => (
+                <button
+                  key={title}
+                  type="button"
+                  role="tab"
+                  aria-selected={slideIdx === idx}
+                  aria-label={title}
+                  className={`hero-carousel-dot ${slideIdx === idx ? "active" : ""}`}
+                  onClick={() => setSlideIdx(idx)}
+                />
+              ))}
             </div>
           </div>
 
