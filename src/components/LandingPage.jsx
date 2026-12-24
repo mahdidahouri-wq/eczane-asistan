@@ -441,6 +441,7 @@ export default function LandingPage({ onOpenAuth }) {
                     </div>
                   </div>
                 </div>
+                </div>
               </div>
 
               <button
