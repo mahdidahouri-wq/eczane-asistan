@@ -17,6 +17,7 @@ import { fetchSisterGroupStatus, fetchUnreadSisterNoteCounts, matchSisterStock, 
 import { fetchSalesHistoryStatus } from "./api/historyApi";
 import { createPayment, deletePayment, fetchPayments, togglePaymentPaid } from "./api/paymentsApi";
 import Header from "./components/Header";
+import SidebarNav from "./components/SidebarNav";
 import AuthScreen from "./components/AuthScreen";
 import LandingPage from "./components/LandingPage";
 import SummaryCards from "./components/SummaryCards";
@@ -504,63 +505,13 @@ export default function App() {
             onLogout={handleLogout}
           />
         ) : (
-          <>
-            <nav className="tab-bar" aria-label="Bölümler">
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "dashboard" ? "active" : ""}`}
-                onClick={() => navigateToTab("dashboard")}
-              >
-                Ana Pano
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "daily" ? "active" : ""}`}
-                onClick={() => navigateToTab("daily")}
-              >
-                Günlük Sipariş
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "analysis" ? "active" : ""}`}
-                onClick={() => navigateToTab("analysis")}
-              >
-                Dönem Analizi
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "duty" ? "active" : ""}`}
-                onClick={() => navigateToTab("duty")}
-              >
-                Nöbet Hazırlığı
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "hike" ? "active" : ""}`}
-                onClick={() => navigateToTab("hike")}
-              >
-                Zam Öncesi Simülatör
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "deadstock" ? "active" : ""}`}
-                onClick={() => navigateToTab("deadstock")}
-              >
-                Hareketsiz Stok
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${activeTab === "sister" ? "active" : ""}`}
-                onClick={() => navigateToTab("sister")}
-              >
-                Kardeş Eczaneler
-                {(unreadNotes.total_unread || 0) > 0 && (
-                  <span className="unread-badge" aria-label={`${unreadNotes.total_unread} okunmamış grup mesajı`}>
-                    {unreadNotes.total_unread > 99 ? "99+" : unreadNotes.total_unread}
-                  </span>
-                )}
-              </button>
-            </nav>
+          <div className="workspace-layout">
+            <SidebarNav
+              activeTab={activeTab}
+              onNavigate={navigateToTab}
+              unreadTotal={unreadNotes.total_unread || 0}
+            />
+            <div className="workspace-body">
 
             {activeTab === "dashboard" && (
               <DashboardTab
@@ -733,7 +684,8 @@ export default function App() {
             )}
             {activeTab === "admin" && user.role === "admin" && <AdminPanelTab />}
             {activeTab === "account" && <AccountSettingsTab user={user} onUserUpdated={setUser} />}
-          </>
+            </div>
+          </div>
         )}
       </main>
 
