@@ -105,9 +105,9 @@ export default function ShelfCompareSection() {
                 draggable={false}
               />
               <span className="shelf-top-pill before">Önce – fazla stok</span>
-              <span className="shelf-callout before" style={{ top: "24%", right: "10%" }}>Fazla adet</span>
-              <span className="shelf-callout before" style={{ top: "51%", right: "14%" }}>Eksik çeşit</span>
-              <span className="shelf-callout before" style={{ top: "78%", right: "8%" }}>Bağlı sermaye</span>
+              <span className="shelf-callout before" style={{ top: "24%", right: "10%" }}><span className="shelf-dot before" />Fazla adet</span>
+              <span className="shelf-callout before" style={{ top: "51%", right: "14%" }}><span className="shelf-dot before" />Eksik çeşit</span>
+              <span className="shelf-callout before" style={{ top: "78%", right: "8%" }}><span className="shelf-dot before" />Bağlı sermaye</span>
             </div>
 
             {/* Clipped top layer: AFTER (Organized / Balanced) */}
@@ -122,14 +122,19 @@ export default function ShelfCompareSection() {
                 draggable={false}
               />
               <span className="shelf-top-pill after">Eczane Asistan ile – doğru stok</span>
-              <span className="shelf-callout after" style={{ top: "24%", left: "8%" }}>Doğru adet</span>
-              <span className="shelf-callout after" style={{ top: "51%", left: "12%" }}>Daha fazla çeşit</span>
-              <span className="shelf-callout after" style={{ top: "78%", left: "8%" }}>Serbest sermaye</span>
+              <span className="shelf-callout after" style={{ top: "24%", left: "8%" }}><span className="shelf-dot after" />Doğru adet</span>
+              <span className="shelf-callout after" style={{ top: "51%", left: "12%" }}><span className="shelf-dot after" />Daha fazla çeşit</span>
+              <span className="shelf-callout after" style={{ top: "78%", left: "8%" }}><span className="shelf-dot after" />Serbest sermaye</span>
             </div>
 
             {/* Full 0%-100% Divider line + handle */}
             <div className="shelf-divider" style={{ left: `${pos}%` }}>
-              <span className="shelf-handle" aria-hidden="true">‹ ›</span>
+              <span className="shelf-handle" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="9 18 3 12 9 6" />
+                  <polyline points="15 6 21 12 15 18" />
+                </svg>
+              </span>
             </div>
           </div>
 
