@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { changePassword, updateProfile } from "../api/authApi";
+import { changeEmail, changePassword, updateProfile } from "../api/authApi";
 
 export default function AccountSettingsTab({ user, onUserUpdated }) {
   const [pharmacyName, setPharmacyName] = useState(user?.pharmacy_name || "");
@@ -13,6 +13,43 @@ export default function AccountSettingsTab({ user, onUserUpdated }) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwSaving, setPwSaving] = useState(false);
+
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPassword, setEmailPassword] = useState("");
+  const [emailMsg, setEmailMsg] = useState("");
+  const [emailErr, setEmailErr] = useState("");
+  const [emailSaving, setEmailSaving] = useState(false);
+
+  const handleEmailSubmit = async (e) => {
+    e.preventDefault();
+    setEmailMsg("");
+    setEmailErr("");
+    if (!newEmail.trim()) {
+      setEmailErr("Yeni e-posta adresini girin.");
+      return;
+    }
+    if (!emailPassword) {
+      setEmailErr("Güvenlik için mevcut şifrenizi girin.");
+      return;
+    }
+    setEmailSaving(true);
+    try {
+      const res = await changeEmail({
+        new_email: newEmail.trim(),
+        current_password: emailPassword,
+      });
+      if (res.user && onUserUpdated) {
+        onUserUpdated(res.user);
+      }
+      setNewEmail("");
+      setEmailPassword("");
+      setEmailMsg("E-posta adresiniz başarıyla güncellendi.");
+    } catch (err) {
+      setEmailErr(err.message || "E-posta adresi güncellenemedi.");
+    } finally {
+      setEmailSaving(false);
+    }
+  };
   const [pwMsg, setPwMsg] = useState("");
   const [pwErr, setPwErr] = useState("");
 
@@ -154,7 +191,7 @@ export default function AccountSettingsTab({ user, onUserUpdated }) {
           </div>
 
           <div className="control-group">
-            <label htmlFor="acc-email">E-posta Adresi (Salt Okunur)</label>
+            <label htmlFor="acc-email">Mevcut E-posta Adresi</label>
             <input
               id="acc-email"
               type="email"
@@ -167,6 +204,56 @@ export default function AccountSettingsTab({ user, onUserUpdated }) {
           <div>
             <button type="submit" className="btn btn-primary" disabled={profileSaving}>
               {profileSaving ? "Kaydediliyor..." : "Bilgileri Kaydet"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel" aria-label="E-posta Değiştirme">
+        <h2 className="table-title" style={{ marginTop: 0, marginBottom: "14px" }}>E-posta Değiştirme</h2>
+
+        {emailMsg && (
+          <div className="alert alert-success" role="status" style={{ marginBottom: "12px" }}>
+            {emailMsg}
+          </div>
+        )}
+        {emailErr && (
+          <div className="alert alert-error" role="alert" style={{ marginBottom: "12px" }}>
+            <strong>Hata:</strong> {emailErr}
+          </div>
+        )}
+
+        <form onSubmit={handleEmailSubmit} style={{ display: "grid", gap: "14px" }}>
+          <div className="control-group">
+            <label htmlFor="email-new">Yeni E-posta Adresi</label>
+            <input
+              id="email-new"
+              type="email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="ornek@eczane.com"
+              disabled={emailSaving}
+              autoComplete="email"
+              required
+            />
+          </div>
+
+          <div className="control-group">
+            <label htmlFor="email-current-pw">Mevcut Şifre</label>
+            <input
+              id="email-current-pw"
+              type="password"
+              value={emailPassword}
+              onChange={(e) => setEmailPassword(e.target.value)}
+              disabled={emailSaving}
+              autoComplete="current-password"
+              required
+            />
+          </div>
+
+          <div>
+            <button type="submit" className="btn btn-primary" disabled={emailSaving}>
+              {emailSaving ? "Güncelleniyor..." : "E-postayı Güncelle"}
             </button>
           </div>
         </form>

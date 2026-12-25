@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { matchSisterStock } from "../api/sisterApi";
 import PaymentCalendarPanel from "./PaymentCalendarPanel";
 import BarcodeLookupPanel from "./BarcodeLookupPanel";
+import TurkishDatePicker from "./TurkishDatePicker";
 
 function computeFreshnessStats(sisterGroupStatus) {
   const groups = sisterGroupStatus?.groups || (sisterGroupStatus?.group ? [sisterGroupStatus.group] : []);
@@ -508,12 +509,12 @@ export default function DashboardTab({
           )}
         </div>
         <div className="duty-strip-controls">
-          <input
-            type="date"
-            className="search-input duty-date-input"
-            aria-label="Nöbet tarihi"
+          <TurkishDatePicker
+            className="duty-date-input"
+            ariaLabel="Nöbet tarihi"
+            placeholder="Nöbet tarihi seç"
             value={dutyDate}
-            onChange={(e) => handleDutyDateChange(e.target.value)}
+            onChange={(val) => handleDutyDateChange(val)}
           />
           {dutyDate && (
             <button

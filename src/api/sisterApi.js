@@ -107,7 +107,7 @@ export async function searchSisterGroupStock(query = "", groupId = "") {
   return response.json();
 }
 
-export async function matchSisterStock(items) {
+export async function matchSisterStock(items, options = {}) {
   const payload = items.map((item) => ({
     barcode: item.barcode || "-",
     product_name: item.product_name || "",
@@ -115,7 +115,7 @@ export async function matchSisterStock(items) {
   const response = await fetch(`${API_BASE}/sister/stock/match`, {
     method: "POST",
     headers: _authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ items: payload }),
+    body: JSON.stringify({ items: payload, include_self: Boolean(options.includeSelf) }),
   });
   if (!response.ok) {
     return { in_group: false, matches: {} };

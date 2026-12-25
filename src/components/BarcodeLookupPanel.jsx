@@ -75,14 +75,15 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
   const runSisterLookup = async (rawVal, fallbackName = "") => {
     const val = String(rawVal || "").trim();
     if (!val) return;
-    const isBarcode = /^\d{6,14}$/.test(val);
-    const barcode = isBarcode ? val : "-";
+    const cleanDigits = val.replace(/\.0$/, "").replace(/\s+/g, "");
+    const isBarcode = /^\d{6,14}$/.test(cleanDigits);
+    const barcode = isBarcode ? cleanDigits : "-";
     const product_name = fallbackName || (isBarcode ? "" : val);
     setSearchedKey(val);
     setSisterLoading(true);
     setSisterResult(null);
     try {
-      const res = await matchSisterStock([{ barcode, product_name }]);
+      const res = await matchSisterStock([{ barcode, product_name }], { includeSelf: true });
       const key = getBarcodeKey(barcode, product_name);
       const matchesMap = res?.matches || {};
       const entry =
@@ -173,7 +174,7 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
         <div>
           <h2 className="table-title" style={{ margin: 0 }}>Hızlı Barkod Arama</h2>
           <span className="barcode-subtitle">
-            Barkod okutun veya ürün adı yazın; stok ve kardeş eczane durumunu tek ekranda görün.
+            Barkod veya ürün adı yazın; stok ve kardeş eczane durumunu tek ekranda görün.
           </span>
         </div>
         <button
@@ -249,7 +250,7 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
               {sisterResult.entry.map((m, i) => (
                 <div key={i} className="barcode-sister-row">
                   <span>{m.pharmacy_name || "Kardeş Eczane"}</span>
-                  <span className="barcode-badge ok">Stok: {m.stock ?? m.current_stock ?? "Var"}</span>
+                  <span className="barcode-badge ok">Stok: {m.stock ?? m.current_stock ?? "Var"}{m.monthly_avg_sales != null ? ` • ${m.monthly_avg_sales}/ay` : ""}</span>
                 </div>
               ))}
             </div>

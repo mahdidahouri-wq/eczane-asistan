@@ -238,6 +238,7 @@ def match_sibling_stock(
     res = match_sibling_stock_for_items(
         current_user["pharmacy_id"],
         [item.model_dump() for item in payload.items],
+        include_self=payload.include_self,
     )
     return MatchSisterStockResponse(**res)
 

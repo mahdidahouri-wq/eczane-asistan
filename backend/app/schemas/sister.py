@@ -81,6 +81,7 @@ class MatchItemInput(BaseModel):
 
 class MatchSisterStockRequest(BaseModel):
     items: List[MatchItemInput] = Field(default_factory=list)
+    include_self: bool = False
 
 
 class SiblingMatchEntry(BaseModel):

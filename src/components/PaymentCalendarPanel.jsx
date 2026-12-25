@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from "react";
+import TurkishDatePicker from "./TurkishDatePicker";
+import TurkishMonthPicker from "./TurkishMonthPicker";
 
 const PAYEE_PRESETS = [
   "Selçuk Ecza",
@@ -9,6 +11,8 @@ const PAYEE_PRESETS = [
 ];
 
 const WEEKDAYS = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+const MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+function formatMonthLabelTr(ym) { if (!ym || ym.length < 7) return ym || ""; const [y, m] = ym.split("-").map(Number); return (MONTHS_TR[m - 1] && y) ? `${MONTHS_TR[m - 1]} ${y}` : ym; }
 const DIST_COLORS = ["#1d4ed8", "#0f766e", "#d97706", "#7c3aed", "#dc2626", "#475569"];
 
 function getTodayStr() {
@@ -234,7 +238,7 @@ export default function PaymentCalendarPanel({
             <div className="summary-card navy">
               <span className="card-label">Bu Ay Toplam</span>
               <span className="card-value" style={{ fontSize: "1.25rem" }}>{formatTl(stats.monthTotal)}</span>
-              <span className="card-hint">{monthFilter}</span>
+              <span className="card-hint">{formatMonthLabelTr(monthFilter)}</span>
             </div>
             <div className="summary-card green">
               <span className="card-label">Ödenenler</span>
@@ -247,7 +251,7 @@ export default function PaymentCalendarPanel({
           {depotDistribution.items.length > 0 && (
             <div className="payment-dist-box">
               <div className="payment-dist-header">
-                <span>Depo Bazlı Dağılım ({monthFilter})</span>
+                <span>Depo Bazlı Dağılım ({formatMonthLabelTr(monthFilter)})</span>
                 <strong>{formatTl(depotDistribution.total)}</strong>
               </div>
               <div className="payment-dist-bar" role="img" aria-label="Depo bazlı ödeme dağılımı">
@@ -310,13 +314,13 @@ export default function PaymentCalendarPanel({
               </div>
               <div style={{ minWidth: 0 }}>
                 <label className="payment-label" htmlFor="pay-date">Vade Tarihi</label>
-                <input
+                <TurkishDatePicker
                   id="pay-date"
-                  type="date"
-                  className="search-input"
-                  style={{ width: "100%", minWidth: 0 }}
+                  ariaLabel="Vade tarihi"
+                  placeholder="Vade tarihi seç"
                   value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
+                  onChange={(val) => setDueDate(val)}
+                  allowClear={false}
                 />
               </div>
               <div style={{ minWidth: 0 }}>
@@ -347,16 +351,14 @@ export default function PaymentCalendarPanel({
           {/* Filtreler ve Görünüm Geçişi */}
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-              <input
-                type="month"
-                className="search-input"
-                style={{ width: "auto", minWidth: 0 }}
+              <TurkishMonthPicker
+                className="duty-date-input"
+                ariaLabel="Ay filtresi"
                 value={monthFilter}
-                onChange={(e) => {
-                  setMonthFilter(e.target.value || currentMonth);
+                onChange={(val) => {
+                  setMonthFilter(val || currentMonth);
                   setSelectedDay("");
                 }}
-                aria-label="Ay filtresi"
               />
               <select
                 className="search-input"

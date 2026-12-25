@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { deleteAdminPharmacy, fetchAdminPharmacies, updateAdminPharmacy } from "../api/adminApi";
+import { deleteAdminPharmacy, fetchAdminPharmacies, fetchAdminVisitStats, updateAdminPharmacy } from "../api/adminApi";
 
 export default function AdminPanelTab() {
   const [data, setData] = useState(null);
+  const [visitStats, setVisitStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -12,8 +13,12 @@ export default function AdminPanelTab() {
     setError("");
     setIsLoading(true);
     try {
-      const res = await fetchAdminPharmacies();
+      const [res, vs] = await Promise.all([
+        fetchAdminPharmacies(),
+        fetchAdminVisitStats().catch(() => null),
+      ]);
       setData(res);
+      if (vs) setVisitStats(vs);
     } catch (err) {
       setError(err.message || "Veriler yüklenemedi.");
     } finally {
@@ -86,6 +91,31 @@ export default function AdminPanelTab() {
 
   return (
     <div>
+      {visitStats && (
+        <section className="summary-grid" aria-label="Ziyaretçi İstatistikleri" style={{ marginBottom: "14px" }}>
+          <div className="summary-card navy">
+            <span className="card-label">Bugünkü Ziyaret</span>
+            <span className="card-value">{visitStats.today_visits}</span>
+            <span className="card-hint">Günlük tekil cihaz</span>
+          </div>
+          <div className="summary-card amber">
+            <span className="card-label">Son 7 Gün</span>
+            <span className="card-value">{visitStats.week_visits}</span>
+            <span className="card-hint">Haftalık ziyaret</span>
+          </div>
+          <div className="summary-card green">
+            <span className="card-label">Toplam Ziyaret</span>
+            <span className="card-value">{visitStats.total_visits}</span>
+            <span className="card-hint">Gün bazlı toplam</span>
+          </div>
+          <div className="summary-card navy">
+            <span className="card-label">Tekil Cihaz</span>
+            <span className="card-value">{visitStats.unique_visitors}</span>
+            <span className="card-hint">Anonim tarayıcı</span>
+          </div>
+        </section>
+      )}
+
       <section className="summary-grid" aria-label="Yönetici Özeti">
         <div className="summary-card navy">
           <span className="card-label">Toplam Üye Eczane</span>

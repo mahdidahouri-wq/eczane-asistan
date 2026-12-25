@@ -3255,3 +3255,226 @@ textarea {
 .payment-dist-amt {
   color: var(--text-muted);
 }
+
+
+/* === Turkish Date & Month Pickers === */
+.tr-picker {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.tr-picker.duty-date-input {
+  width: auto;
+  min-width: 158px;
+}
+
+.tr-picker-trigger {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  background: var(--white);
+  color: var(--text);
+}
+
+.tr-picker-value {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tr-picker-placeholder {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tr-picker-icon {
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+
+.tr-picker-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1350;
+  width: 268px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--white);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.tr-month-popover {
+  width: 244px;
+}
+
+.tr-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.tr-picker-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tr-picker-nav {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tr-picker-nav:hover {
+  border-color: var(--navy);
+  color: var(--navy);
+}
+
+.tr-picker-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.tr-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.tr-picker-empty {
+  height: 30px;
+}
+
+.tr-picker-day {
+  height: 30px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-picker-day:hover {
+  background: var(--bg);
+}
+
+.tr-picker-day.today {
+  box-shadow: inset 0 0 0 1px var(--navy);
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.tr-picker-day.selected {
+  background: var(--navy);
+  color: #fff;
+  font-weight: 700;
+}
+
+.tr-month-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tr-month-btn {
+  padding: 8px 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tr-month-btn:hover {
+  border-color: var(--navy);
+  color: var(--navy);
+}
+
+.tr-month-btn.today {
+  border-color: var(--navy);
+}
+
+.tr-month-btn.selected {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+}
+
+.tr-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.tr-picker-action {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tr-picker-action.primary {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+}
+
+[data-theme="dark"] .tr-picker-popover {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="dark"] .tr-picker-day.selected,
+[data-theme="dark"] .tr-month-btn.selected,
+[data-theme="dark"] .tr-picker-action.primary {
+  color: #0f172a;
+}
+
+
+/* === Barcode Camera Scanner: Mobile Only === */
+@media (min-width: 769px) {
+  .barcode-scan-btn,
+  .barcode-camera-box,
+  .barcode-note {
+    display: none !important;
+  }
+}

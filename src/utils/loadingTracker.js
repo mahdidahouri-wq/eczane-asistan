@@ -36,7 +36,7 @@ export function installFetchLoadingTracker() {
 
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input?.url || "";
-    const isApiCall = url.includes("/api/") && !url.includes("/sister/notes/unread") && !url.includes("/sister/notes/read");
+    const isApiCall = url.includes("/api/") && !url.includes("/sister/notes/unread") && !url.includes("/sister/notes/read") && !url.includes("/visits/track");
     if (!isApiCall) {
       return originalFetch(input, init);
     }

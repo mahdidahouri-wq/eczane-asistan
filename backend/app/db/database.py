@@ -3,7 +3,7 @@ import secrets
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from app.core.config import settings
@@ -188,6 +188,20 @@ def init_db() -> None:
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_pharmacy_payments_due ON pharmacy_payments(pharmacy_id, due_date)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS site_visits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                visitor_key TEXT NOT NULL,
+                visit_date TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(visitor_key, visit_date)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_site_visits_date ON site_visits(visit_date)"
         )
         conn.execute(
             """
@@ -988,7 +1002,19 @@ def search_sister_group_stock(
     }
 
 
-def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> dict:
+def _norm_barcode_for_match(raw: str) -> str:
+    s = str(raw or "").strip()
+    if not s or s == "-":
+        return ""
+    if s.endswith(".0") and s[:-2].isdigit():
+        s = s[:-2]
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if len(digits) >= 6:
+        return digits.lstrip("0") or digits
+    return s.lower()
+
+
+def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict], include_self: bool = False) -> dict:
     """Günlük Sipariş listesindeki sıfır/az ürünlerin TÜM gruplardaki kardeş eczane stoklarını döndürür."""
     with get_connection() as conn:
         g_rows = conn.execute(
@@ -999,7 +1025,7 @@ def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> 
         if not group_ids:
             return {"in_group": False, "matches": {}}
 
-        siblings = _get_members_for_group_ids(conn, group_ids, pharmacy_id, include_self=False)
+        siblings = _get_members_for_group_ids(conn, group_ids, pharmacy_id, include_self=include_self)
         if not siblings:
             return {"in_group": True, "matches": {}}
 
@@ -1025,7 +1051,7 @@ def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> 
             "monthly_avg_sales": round(float(r["monthly_avg_sales"]), 2) if r["monthly_avg_sales"] is not None else None,
             "updated_at": r["updated_at"],
         }
-        b = (r["barcode"] or "-").strip().lower()
+        b = _norm_barcode_for_match(r["barcode"] or "-")
         pn = (r["product_name"] or "").strip().casefold()
         if b and b != "-":
             by_barcode.setdefault(b, []).append(entry)
@@ -1037,7 +1063,8 @@ def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict]) -> 
         b = str(qi.get("barcode") or "-").strip()
         pn = str(qi.get("product_name") or "").strip()
         match_key = f"{b.lower()}||{pn.casefold()}"
-        found = by_barcode.get(b.lower(), []) if (b and b != "-") else []
+        bn = _norm_barcode_for_match(b)
+        found = by_barcode.get(bn, []) if bn else []
         if not found and pn:
             found = by_name.get(pn.casefold(), [])
         if found:
@@ -1489,6 +1516,23 @@ def get_user_password_hash(user_id: str) -> Optional[str]:
             (user_id,),
         ).fetchone()
     return row["password_hash"] if row else None
+
+
+def update_user_email(user_id: str, new_email: str) -> bool:
+    cleaned = new_email.strip().lower()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ? AND id != ?",
+            (cleaned, user_id),
+        ).fetchone()
+        if existing:
+            raise ValueError("Bu e-posta adresi başka bir hesap tarafından kullanılıyor.")
+        cur = conn.execute(
+            "UPDATE users SET email = ? WHERE id = ? AND is_active = 1",
+            (cleaned, user_id),
+        )
+        conn.commit()
+    return cur.rowcount > 0
 
 
 def update_user_password(user_id: str, new_password_hash: str) -> bool:
@@ -2664,3 +2708,45 @@ def delete_pharmacy_payment(pharmacy_id: str, payment_id: str) -> bool:
         )
         conn.commit()
         return (cur.rowcount or 0) > 0
+
+
+def record_site_visit(visitor_key: str) -> None:
+    key = str(visitor_key or "").strip()[:128]
+    if not key:
+        return
+    now = datetime.now(timezone.utc)
+    visit_date = now.strftime("%Y-%m-%d")
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO site_visits (visitor_key, visit_date, created_at)
+            VALUES (?, ?, ?)
+            """,
+            (key, visit_date, now.isoformat()),
+        )
+        conn.commit()
+
+
+def get_site_visit_stats() -> dict:
+    now = datetime.now(timezone.utc)
+    today_str = now.strftime("%Y-%m-%d")
+    week_start_str = (now - timedelta(days=6)).strftime("%Y-%m-%d")
+    with get_connection() as conn:
+        today_row = conn.execute(
+            "SELECT COUNT(*) AS c FROM site_visits WHERE visit_date = ?",
+            (today_str,),
+        ).fetchone()
+        week_row = conn.execute(
+            "SELECT COUNT(*) AS c FROM site_visits WHERE visit_date >= ?",
+            (week_start_str,),
+        ).fetchone()
+        total_row = conn.execute("SELECT COUNT(*) AS c FROM site_visits").fetchone()
+        unique_row = conn.execute(
+            "SELECT COUNT(DISTINCT visitor_key) AS c FROM site_visits"
+        ).fetchone()
+    return {
+        "today_visits": int(today_row["c"] if today_row else 0),
+        "week_visits": int(week_row["c"] if week_row else 0),
+        "total_visits": int(total_row["c"] if total_row else 0),
+        "unique_visitors": int(unique_row["c"] if unique_row else 0),
+    }

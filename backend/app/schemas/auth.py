@@ -54,3 +54,8 @@ class ChangePasswordRequest(BaseModel):
 
     current_password: str = Field(..., min_length=1, max_length=128)
     new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class ChangeEmailRequest(BaseModel):
+    new_email: str = Field(..., min_length=5, max_length=160)
+    current_password: str = Field(..., min_length=1, max_length=128)

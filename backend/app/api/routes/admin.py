@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.core.security import require_admin
-from app.db.database import delete_pharmacy_completely, list_all_pharmacies, update_pharmacy_account
+from app.db.database import delete_pharmacy_completely, get_site_visit_stats, list_all_pharmacies, update_pharmacy_account
 
 router = APIRouter(
     prefix="/admin",
@@ -108,3 +108,9 @@ async def delete_pharmacy(pharmacy_id: str):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/visits")
+async def get_visit_stats():
+    """Anonim günlük/haftalık/toplam ziyaretçi sayılarını döndürür."""
+    return get_site_visit_stats()

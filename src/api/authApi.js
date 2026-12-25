@@ -102,3 +102,24 @@ export async function changePassword({ current_password, new_password }) {
   }
   return data;
 }
+
+
+export async function changeEmail({ new_email, current_password }) {
+  const token = getAuthToken();
+  const response = await fetch(`${API_BASE}/auth/change-email`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ new_email, current_password }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || "E-posta adresi güncellenemedi.");
+  }
+  if (data.access_token) {
+    setAuthToken(data.access_token);
+  }
+  return data;
+}
