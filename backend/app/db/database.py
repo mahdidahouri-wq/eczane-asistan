@@ -192,11 +192,10 @@ def init_db() -> None:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS site_visits (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
                 visitor_key TEXT NOT NULL,
                 visit_date TEXT NOT NULL,
                 created_at TEXT NOT NULL,
-                UNIQUE(visitor_key, visit_date)
+                PRIMARY KEY (visitor_key, visit_date)
             )
             """
         )
@@ -2735,8 +2734,9 @@ def record_site_visit(visitor_key: str) -> None:
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT OR IGNORE INTO site_visits (visitor_key, visit_date, created_at)
+            INSERT INTO site_visits (visitor_key, visit_date, created_at)
             VALUES (?, ?, ?)
+            ON CONFLICT (visitor_key, visit_date) DO NOTHING
             """,
             (key, visit_date, now.isoformat()),
         )
