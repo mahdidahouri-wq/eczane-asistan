@@ -3,6 +3,9 @@ import { clearAuthToken, fetchCurrentUser } from "./api/authApi";
 import {
   analyzeStockExcel,
   applyThresholdSuggestion,
+  getStockMemoryStatus,
+  resetStockMemory,
+  uploadStockMemory,
   dismissThresholdSuggestion,
   downloadOrderExcel,
   fetchIgnoredProducts,
@@ -57,6 +60,7 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [authView, setAuthView] = useState(null); // null | "login" | "register"
   const [historyStatus, setHistoryStatus] = useState(null);
+  const [stockMemoryStatus, setStockMemoryStatus] = useState(null);
   const [historyChecking, setHistoryChecking] = useState(false);
   const [darkMode, setDarkMode] = useState(() => {
     try {
@@ -135,6 +139,7 @@ export default function App() {
           fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
           setHistoryChecking(true);
           fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false));
+          getStockMemoryStatus().then(setStockMemoryStatus).catch(() => setStockMemoryStatus({ is_ready: false }));
         }
       })
       .finally(() => setAuthChecking(false));
@@ -201,6 +206,7 @@ export default function App() {
     setPayments([]);
     setThresholdSuggestions([]);
     setHistoryStatus(null);
+    setStockMemoryStatus(null);
     setHistoryChecking(false);
     setTabHistory([]);
     setActiveTab("dashboard");
@@ -231,6 +237,7 @@ export default function App() {
       const result = await analyzeStockExcel(file, lowStockThreshold, minMonthlySales);
       setAnalysis(result);
       setLastStockFile(file);
+      getStockMemoryStatus().then(setStockMemoryStatus).catch(() => {});
       setShareMessage("");
       setOpenSection(null);
       fetchThresholdSuggestions(lowStockThreshold).then((r) => setThresholdSuggestions(r.items || [])).catch(() => {});
@@ -520,7 +527,7 @@ export default function App() {
             <AuthScreen
               initialMode={authView}
               onBack={null}
-              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {}); fetchPayments().then((r) => setPayments(r.items || [])).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); }}
+              onAuthenticated={(u) => { setAuthView(null); setUser(u); fetchSisterGroupStatus().then(setSisterGroupStatus).catch(() => {}); fetchOutOfStockList().then((r) => setOutOfStockItems(r.items || [])).catch(() => {}); fetchPayments().then((r) => setPayments(r.items || [])).catch(() => {}); setHistoryChecking(true); fetchSalesHistoryStatus().then(setHistoryStatus).catch(() => setHistoryStatus({ is_ready: false })).finally(() => setHistoryChecking(false)); getStockMemoryStatus().then(setStockMemoryStatus).catch(() => setStockMemoryStatus({ is_ready: false })); }}
             />
           ) : (
             <LandingPage onOpenAuth={(mode) => { setAuthView(mode); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
@@ -552,6 +559,19 @@ export default function App() {
                 ignoredProducts={ignoredProducts}
                 sisterGroupStatus={sisterGroupStatus}
                 historyStatus={historyStatus}
+                stockMemoryStatus={stockMemoryStatus}
+                onUploadStockMemory={async (file) => {
+                  const res = await uploadStockMemory(file, 30);
+                  if (res?.meta) setStockMemoryStatus(res.meta);
+                  else getStockMemoryStatus().then(setStockMemoryStatus).catch(() => {});
+                  showToast(res?.message || "Stok Hafızası güncellendi.", "success");
+                  return res;
+                }}
+                onResetStockMemory={async () => {
+                  await resetStockMemory();
+                  setStockMemoryStatus({ is_ready: false, unique_products: 0, total_units: 0 });
+                  showToast("Stok Hafızası temizlendi.", "info");
+                }}
                 outOfStockItems={outOfStockItems}
                 onRemoveOutOfStock={handleRemoveOutOfStock}
                 payments={payments}

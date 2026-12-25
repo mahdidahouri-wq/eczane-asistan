@@ -63,6 +63,9 @@ export default function DashboardTab({
   ignoredProducts = [],
   sisterGroupStatus,
   historyStatus,
+  stockMemoryStatus,
+  onUploadStockMemory,
+  onResetStockMemory,
   outOfStockItems = [],
   onRemoveOutOfStock,
   payments = [],
@@ -73,6 +76,25 @@ export default function DashboardTab({
 }) {
   const freshness = useMemo(() => computeFreshnessStats(sisterGroupStatus), [sisterGroupStatus]);
   const [yokOpen, setYokOpen] = useState(false);
+  const [stockUploading, setStockUploading] = useState(false);
+  const [stockMemMsg, setStockMemMsg] = useState("");
+  const stockFileInputRef = React.useRef(null);
+
+  const handleStockMemoryFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !onUploadStockMemory) return;
+    setStockUploading(true);
+    setStockMemMsg("");
+    try {
+      const res = await onUploadStockMemory(file);
+      if (res?.message) setStockMemMsg(res.message);
+    } catch (err) {
+      setStockMemMsg(err?.message || "Stok raporu yüklenemedi.");
+    } finally {
+      setStockUploading(false);
+    }
+  };
   const [yokMatches, setYokMatches] = useState({});
   const [yokInGroup, setYokInGroup] = useState(null);
   const [dutyDate, setDutyDate] = useState(() => {
@@ -259,6 +281,76 @@ export default function DashboardTab({
         >
           {historyStatus?.is_ready ? "Satış Hafızasını Aç" : "Rapor Yükle"}
         </button>
+      </section>
+
+      <section
+        className="panel"
+        aria-label="Stok Hafızası"
+        style={{
+          marginBottom: "16px",
+          padding: "16px 20px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ minWidth: 0, flex: "1 1 280px" }}>
+          <h3 className="table-title" style={{ margin: "0 0 4px 0", fontSize: "1.05rem" }}>
+            Stok Hafızası
+          </h3>
+          <span className="card-hint">
+            {stockMemoryStatus?.is_ready
+              ? `${Number(stockMemoryStatus.unique_products || 0).toLocaleString("tr-TR")} ürün • ${Number(stockMemoryStatus.total_units || 0).toLocaleString("tr-TR")} kutu${
+                  stockMemoryStatus.last_filename ? ` • ${stockMemoryStatus.last_filename}` : ""
+                }${
+                  stockMemoryStatus.last_sales_applied_units > 0
+                    ? ` • Son satış düşümü: ${Number(stockMemoryStatus.last_sales_applied_units).toLocaleString("tr-TR")} kutu`
+                    : ""
+                }`
+              : "Güncel stok raporu henüz yüklenmedi. Günlük satış raporları yüklendikçe stok ve satış hafızası otomatik güncellenir; Hareketsiz Stok ve Hızlı Barkod Arama buradan beslenir."}
+          </span>
+          {stockMemMsg && (
+            <div className="card-hint" style={{ marginTop: "6px", fontWeight: 600, color: "var(--navy)" }}>
+              {stockMemMsg}
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          <input
+            ref={stockFileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.pdf"
+            style={{ display: "none" }}
+            onChange={handleStockMemoryFile}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={stockUploading}
+            onClick={() => stockFileInputRef.current?.click()}
+          >
+            {stockUploading
+              ? "Yükleniyor..."
+              : stockMemoryStatus?.is_ready
+              ? "Stok Raporunu Güncelle"
+              : "Stok Raporu Yükle"}
+          </button>
+          {stockMemoryStatus?.is_ready && onResetStockMemory && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={stockUploading}
+              onClick={async () => {
+                setStockMemMsg("");
+                await onResetStockMemory();
+              }}
+            >
+              Temizle
+            </button>
+          )}
+        </div>
       </section>
 
       <section className="summary-grid" aria-label="Ana Pano Özet Kartları" style={{ marginBottom: "16px" }}>

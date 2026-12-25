@@ -9,7 +9,13 @@ from app.core.security import get_current_user
 from app.core.exceptions import ExcelProcessingError
 from app.db.database import (
     add_ignored_product,
+    apply_daily_sales_to_memories,
+    clear_pharmacy_stock_memory,
     delete_hike_simulation,
+    get_pharmacy_stock_memory_meta,
+    lookup_barcode_full,
+    replace_pharmacy_stock_snapshot,
+    upsert_stock_memory_meta,
     get_hike_history_source,
     get_preseason_history_source,
     get_dead_stock_source,
@@ -150,6 +156,25 @@ async def analyze_stock_file(
                 )
 
         record_daily_stock_history(pharmacy_id, result.order_list, result.low_stock_items)
+        # Günlük stok raporu yüklendiğinde Stok Hafızası'nı otomatik güncelle
+        try:
+            from app.api.routes.sister import _extract_stock_snapshot_from_excel
+            snap_items = _extract_stock_snapshot_from_excel(content, filename, period_days=30)
+            if snap_items:
+                snap_res = replace_pharmacy_stock_snapshot(pharmacy_id, snap_items)
+                total_pos_units = sum(max(0.0, float(x.get("stock") or 0.0)) for x in snap_items)
+                upsert_stock_memory_meta(
+                    pharmacy_id=pharmacy_id,
+                    unique_products=snap_res["shared_count"],
+                    total_units=total_pos_units,
+                    last_filename=filename,
+                    last_source="daily_stock_report",
+                )
+                result.warnings.append(
+                    f"Stok Hafızası bu raporla otomatik güncellendi ({snap_res['shared_count']} ürün)."
+                )
+        except Exception:
+            pass
     except Exception:
         pass
     return result
@@ -160,8 +185,10 @@ async def analyze_sales_file(
     file: UploadFile = File(...),
     period_days: int = Form(7),
     target_days: int = Form(7),
+    auto_update_memory: bool = Form(True),
+    current_user: dict = Depends(get_current_user),
 ):
-    """Bağımsız haftalık, aylık veya 90 günlük satış raporunu analiz eder."""
+    """Bağımsız haftalık, aylık veya 90 günlük satış raporunu analiz eder ve istenirse hafızayı otomatik günceller."""
     filename = file.filename or "satis_raporu"
     _validate_excel_filename(filename)
 
@@ -172,7 +199,7 @@ async def analyze_sales_file(
 
     content = await file.read()
     try:
-        return analyze_standalone_sales(
+        res = analyze_standalone_sales(
             file_bytes=content,
             filename=filename,
             period_days=period_days,
@@ -180,6 +207,23 @@ async def analyze_sales_file(
         )
     except ExcelProcessingError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if auto_update_memory and res.items:
+        try:
+            sales_payload = [
+                {
+                    "barcode": it.barcode,
+                    "product_name": it.product_name,
+                    "qty_sold": float(it.total_sold or 0.0),
+                }
+                for it in res.items
+                if float(it.total_sold or 0.0) > 0
+            ]
+            if sales_payload:
+                apply_daily_sales_to_memories(current_user["pharmacy_id"], sales_payload, filename=filename)
+        except Exception:
+            pass
+    return res
 
 
 @router.post("/simulate-hike", response_model=HikeSimulationResponse)
@@ -353,6 +397,8 @@ async def merge_sales_report(
     order_list_json: str = Form(...),
     period_days: int = Form(7),
     target_days: int = Form(7),
+    auto_update_memory: bool = Form(True),
+    current_user: dict = Depends(get_current_user),
 ):
     """7/30/90 günlük satış raporunu okuyup sıfır stoklu sipariş listesine otomatik sipariş adedi ekler."""
     filename = file.filename or "satis_raporu"
@@ -371,7 +417,7 @@ async def merge_sales_report(
 
     content = await file.read()
     try:
-        return analyze_and_merge_sales(
+        res = analyze_and_merge_sales(
             file_bytes=content,
             filename=filename,
             order_list=order_list,
@@ -380,6 +426,25 @@ async def merge_sales_report(
         )
     except ExcelProcessingError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if auto_update_memory:
+        try:
+            from app.services.sales_analyzer import _parse_sales_rows
+            aggregated, _, _, _ = _parse_sales_rows(content, filename)
+            sales_payload = [
+                {
+                    "barcode": v.get("barcode") or "-",
+                    "product_name": v.get("product_name") or "",
+                    "qty_sold": float(v.get("total_sold") or 0.0),
+                }
+                for v in aggregated.values()
+                if float(v.get("total_sold") or 0.0) > 0
+            ]
+            if sales_payload:
+                apply_daily_sales_to_memories(current_user["pharmacy_id"], sales_payload, filename=filename)
+        except Exception:
+            pass
+    return res
 
 
 @router.post("/export")
@@ -790,3 +855,77 @@ async def export_dead_stock_excel(payload: ExportDeadStockRequest):
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
+
+
+@router.get("/memory/status")
+def get_stock_memory_status(current_user: dict = Depends(get_current_user)):
+    """Eczanenin güncel Stok Hafızası durumunu döndürür."""
+    return get_pharmacy_stock_memory_meta(current_user["pharmacy_id"])
+
+
+@router.post("/memory/upload")
+async def upload_stock_memory(
+    file: UploadFile = File(...),
+    period_days: int = Form(30),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Güncel stok raporunu (.xlsx / .xls / .pdf) Stok Hafızası olarak kaydeder.
+    Hareketsiz Stok, Hızlı Barkod Arama, Kardeş Eczaneler, Zam ve Sezon Öncesi
+    modülleri doğrudan bu hafızadan beslenir.
+    """
+    filename = file.filename or "guncel_stok.xlsx"
+    _validate_excel_filename(filename)
+    if period_days < 1 or period_days > 365:
+        raise HTTPException(status_code=400, detail="Rapor dönemi 1 ile 365 gün arasında olmalıdır.")
+
+    content = await file.read()
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Dosya boyutu çok büyük. Maksimum izin verilen boyut {settings.MAX_UPLOAD_SIZE_MB} MB'dır.",
+        )
+
+    from app.api.routes.sister import _extract_stock_snapshot_from_excel
+    try:
+        items = _extract_stock_snapshot_from_excel(content, filename, period_days=period_days)
+    except ExcelProcessingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    pharmacy_id = current_user["pharmacy_id"]
+    snap_res = replace_pharmacy_stock_snapshot(pharmacy_id, items)
+    total_pos_units = sum(max(0.0, float(x.get("stock") or 0.0)) for x in items)
+    meta = upsert_stock_memory_meta(
+        pharmacy_id=pharmacy_id,
+        unique_products=snap_res["shared_count"],
+        total_units=total_pos_units,
+        last_filename=filename,
+        last_source="stock_report",
+    )
+    return {
+        "message": (
+            f"Stok Hafızası güncellendi: {meta['unique_products']} ürün, "
+            f"{meta['total_units']:g} kutu kaydedildi."
+        ),
+        "meta": meta,
+    }
+
+
+@router.delete("/memory/reset")
+def reset_stock_memory(current_user: dict = Depends(get_current_user)):
+    """Eczanenin kayıtlı Stok Hafızasını temizler."""
+    removed = clear_pharmacy_stock_memory(current_user["pharmacy_id"])
+    return {"removed_count": removed, "message": "Stok Hafızası temizlendi."}
+
+
+@router.get("/barcode-lookup")
+def unified_barcode_lookup(
+    q: str = Query(..., min_length=1, max_length=120),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Hızlı Barkod Arama: Tek istekte Stok Hafızası, Satış Hafızası ve
+    Kardeş Eczaneler grubundaki eşleşmeleri döndürür.
+    """
+    return lookup_barcode_full(current_user["pharmacy_id"], q)

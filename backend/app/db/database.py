@@ -291,6 +291,21 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pharmacy_stock_memory_meta (
+                pharmacy_id TEXT PRIMARY KEY,
+                unique_products INTEGER NOT NULL DEFAULT 0,
+                total_units REAL NOT NULL DEFAULT 0,
+                last_filename TEXT,
+                last_source TEXT NOT NULL DEFAULT 'stock_report',
+                last_sales_applied_at TEXT,
+                last_sales_applied_units REAL NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (pharmacy_id) REFERENCES pharmacies(id)
+            )
+            """
+        )
         conn.commit()
 
 
@@ -1014,7 +1029,7 @@ def _norm_barcode_for_match(raw: str) -> str:
     return s.lower()
 
 
-def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict], include_self: bool = False) -> dict:
+def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict], include_self: bool = False, include_zero: bool = False) -> dict:
     """Günlük Sipariş listesindeki sıfır/az ürünlerin TÜM gruplardaki kardeş eczane stoklarını döndürür."""
     with get_connection() as conn:
         g_rows = conn.execute(
@@ -1036,7 +1051,7 @@ def match_sibling_stock_for_items(pharmacy_id: str, query_items: List[dict], inc
             f"""
             SELECT pharmacy_id, barcode, product_name, stock, monthly_avg_sales, updated_at
             FROM pharmacy_stock_snapshot
-            WHERE pharmacy_id IN ({placeholders}) AND stock > 0
+            WHERE pharmacy_id IN ({placeholders}) {"" if include_zero else "AND stock > 0"}
             """,
             sib_ids,
         ).fetchall()
@@ -2535,6 +2550,7 @@ def delete_pharmacy_completely(pharmacy_id: str) -> dict:
         # Diğer tüm eczane veri tabloları
         for tbl in (
             "pharmacy_stock_snapshot",
+            "pharmacy_stock_memory_meta",
             "pharmacy_ignored_products",
             "pharmacy_out_of_stock_list",
             "pharmacy_hike_simulations",
@@ -2749,4 +2765,481 @@ def get_site_visit_stats() -> dict:
         "week_visits": int(week_row["c"] if week_row else 0),
         "total_visits": int(total_row["c"] if total_row else 0),
         "unique_visitors": int(unique_row["c"] if unique_row else 0),
+    }
+
+
+def _month_to_season_key(month_num: int) -> str:
+    if month_num in (12, 1, 2):
+        return "winter"
+    if month_num in (3, 4, 5):
+        return "spring"
+    if month_num in (6, 7, 8):
+        return "summer"
+    return "autumn"
+
+
+def upsert_stock_memory_meta(
+    pharmacy_id: str,
+    unique_products: int,
+    total_units: float,
+    last_filename: Optional[str] = None,
+    last_source: str = "stock_report",
+    last_sales_applied_at: Optional[str] = None,
+    last_sales_applied_units: Optional[float] = None,
+) -> dict:
+    now = datetime.utcnow().isoformat()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT * FROM pharmacy_stock_memory_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if existing:
+            new_fn = last_filename if last_filename is not None else existing["last_filename"]
+            new_src = last_source or existing["last_source"] or "stock_report"
+            new_sat = last_sales_applied_at if last_sales_applied_at is not None else existing["last_sales_applied_at"]
+            new_s_units = (
+                float(last_sales_applied_units)
+                if last_sales_applied_units is not None
+                else float(existing["last_sales_applied_units"] or 0.0)
+            )
+            conn.execute(
+                """
+                UPDATE pharmacy_stock_memory_meta
+                SET unique_products = ?,
+                    total_units = ?,
+                    last_filename = ?,
+                    last_source = ?,
+                    last_sales_applied_at = ?,
+                    last_sales_applied_units = ?,
+                    updated_at = ?
+                WHERE pharmacy_id = ?
+                """,
+                (int(unique_products), round(float(total_units), 2), new_fn, new_src, new_sat, round(new_s_units, 2), now, pharmacy_id),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO pharmacy_stock_memory_meta
+                    (pharmacy_id, unique_products, total_units, last_filename, last_source, last_sales_applied_at, last_sales_applied_units, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pharmacy_id,
+                    int(unique_products),
+                    round(float(total_units), 2),
+                    last_filename,
+                    last_source or "stock_report",
+                    last_sales_applied_at,
+                    round(float(last_sales_applied_units or 0.0), 2),
+                    now,
+                ),
+            )
+        conn.commit()
+    return get_pharmacy_stock_memory_meta(pharmacy_id)
+
+
+def get_pharmacy_stock_memory_meta(pharmacy_id: str) -> dict:
+    with get_connection() as conn:
+        meta = conn.execute(
+            "SELECT * FROM pharmacy_stock_memory_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        snap = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(SUM(CASE WHEN stock > 0 THEN stock ELSE 0 END), 0) AS pos_units,
+                   MAX(updated_at) AS max_upd
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+
+    cnt = int(snap["cnt"] if snap else 0)
+    pos_units = round(float(snap["pos_units"] if snap and snap["pos_units"] is not None else 0.0), 2)
+    max_upd = snap["max_upd"] if snap else None
+
+    if meta:
+        return {
+            "is_ready": cnt > 0,
+            "unique_products": cnt if cnt > 0 else int(meta["unique_products"] or 0),
+            "total_units": pos_units if cnt > 0 else round(float(meta["total_units"] or 0.0), 2),
+            "last_filename": meta["last_filename"],
+            "last_source": meta["last_source"] or "stock_report",
+            "last_sales_applied_at": meta["last_sales_applied_at"],
+            "last_sales_applied_units": round(float(meta["last_sales_applied_units"] or 0.0), 2),
+            "updated_at": max_upd or meta["updated_at"],
+        }
+    return {
+        "is_ready": cnt > 0,
+        "unique_products": cnt,
+        "total_units": pos_units,
+        "last_filename": None,
+        "last_source": "sister_sync" if cnt > 0 else "none",
+        "last_sales_applied_at": None,
+        "last_sales_applied_units": 0.0,
+        "updated_at": max_upd,
+    }
+
+
+def clear_pharmacy_stock_memory(pharmacy_id: str) -> int:
+    with get_connection() as conn:
+        cur = conn.execute("DELETE FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.execute("DELETE FROM pharmacy_stock_memory_meta WHERE pharmacy_id = ?", (pharmacy_id,))
+        conn.commit()
+        return cur.rowcount
+
+
+def apply_daily_sales_to_memories(pharmacy_id: str, sales_items: List[dict], filename: str = "") -> dict:
+    """
+    Günlük (veya dönemsel) satış raporu yüklendiğinde:
+    1) Stok Hafızası (pharmacy_stock_snapshot) içindeki eşleşen ürünlerden satılan adedi düşer (>= 0).
+    2) Yıllık Satış Hafızası (pharmacy_monthly_sales) içinde içinde bulunulan aya satış adedini ekler.
+    3) Her iki hafızanın meta kayıtlarını günceller.
+    """
+    now = datetime.utcnow()
+    now_iso = now.isoformat()
+    ym = now.strftime("%Y-%m")
+    season = _month_to_season_key(now.month)
+    today_date = now.strftime("%Y-%m-%d")
+
+    matched_stock_count = 0
+    total_deducted_units = 0.0
+    updated_sales_count = 0
+    total_sales_added_units = 0.0
+
+    with get_connection() as conn:
+        snap_rows = conn.execute(
+            "SELECT item_key, barcode, product_name, stock FROM pharmacy_stock_snapshot WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchall()
+
+        by_barcode = {}
+        by_name = {}
+        for r in snap_rows:
+            row_info = {"item_key": r["item_key"], "stock": float(r["stock"] or 0.0)}
+            bn = _norm_barcode_for_match(r["barcode"] or "")
+            if bn:
+                by_barcode[bn] = row_info
+            pn = (r["product_name"] or "").strip().casefold()
+            if pn:
+                by_name[pn] = row_info
+
+        for it in sales_items:
+            qty = float(it.get("qty_sold") or 0.0)
+            if qty <= 0:
+                continue
+            raw_b = str(it.get("barcode") or "-").strip() or "-"
+            raw_pn = str(it.get("product_name") or "").strip()
+            if not raw_pn and raw_b == "-":
+                continue
+
+            bn = _norm_barcode_for_match(raw_b)
+            pn_cf = raw_pn.casefold()
+
+            # 1) Stoktan düş
+            target = by_barcode.get(bn) if bn else None
+            if target is None and pn_cf:
+                target = by_name.get(pn_cf)
+            if target is not None:
+                old_stock = target["stock"]
+                new_stock = max(0.0, round(old_stock - qty, 2))
+                deducted = max(0.0, round(old_stock - new_stock, 2))
+                target["stock"] = new_stock
+                conn.execute(
+                    "UPDATE pharmacy_stock_snapshot SET stock = ?, updated_at = ? WHERE pharmacy_id = ? AND item_key = ?",
+                    (new_stock, now_iso, pharmacy_id, target["item_key"]),
+                )
+                matched_stock_count += 1
+                total_deducted_units += deducted
+
+            # 2) Aylık satış hafızasına ekle
+            ik = make_product_item_key(raw_b, raw_pn)
+            existing_s = conn.execute(
+                """
+                SELECT qty_sold FROM pharmacy_monthly_sales
+                WHERE pharmacy_id = ? AND item_key = ? AND year_month = ?
+                """,
+                (pharmacy_id, ik, ym),
+            ).fetchone()
+            if existing_s:
+                new_qty = round(float(existing_s["qty_sold"] or 0.0) + qty, 2)
+                conn.execute(
+                    """
+                    UPDATE pharmacy_monthly_sales
+                    SET qty_sold = ?, updated_at = ?
+                    WHERE pharmacy_id = ? AND item_key = ? AND year_month = ?
+                    """,
+                    (new_qty, now_iso, pharmacy_id, ik, ym),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO pharmacy_monthly_sales
+                        (pharmacy_id, item_key, year_month, barcode, product_name, season, qty_sold, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (pharmacy_id, ik, ym, raw_b, raw_pn or raw_b, season, round(qty, 2), now_iso),
+                )
+            updated_sales_count += 1
+            total_sales_added_units += qty
+
+        # 3) Satış hafızası meta güncelle (zaten varsa)
+        h_meta = conn.execute(
+            "SELECT * FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        if h_meta and updated_sales_count > 0:
+            stats = conn.execute(
+                """
+                SELECT COUNT(DISTINCT year_month) AS m_cnt,
+                       COUNT(DISTINCT item_key) AS u_cnt,
+                       COALESCE(SUM(qty_sold), 0) AS t_units
+                FROM pharmacy_monthly_sales
+                WHERE pharmacy_id = ?
+                """,
+                (pharmacy_id,),
+            ).fetchone()
+            new_max_date = max(str(h_meta["max_date"] or today_date), today_date)
+            conn.execute(
+                """
+                UPDATE pharmacy_sales_history_meta
+                SET max_date = ?,
+                    months_count = ?,
+                    unique_products = ?,
+                    total_units = ?,
+                    updated_at = ?
+                WHERE pharmacy_id = ?
+                """,
+                (
+                    new_max_date,
+                    int(stats["m_cnt"] or h_meta["months_count"] or 1),
+                    int(stats["u_cnt"] or h_meta["unique_products"] or 0),
+                    round(float(stats["t_units"] or 0.0), 2),
+                    now_iso,
+                    pharmacy_id,
+                ),
+            )
+
+        # 4) Stok hafızası meta güncelle
+        snap_stats = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt,
+                   COALESCE(SUM(CASE WHEN stock > 0 THEN stock ELSE 0 END), 0) AS pos_units
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchone()
+        conn.commit()
+
+    upsert_stock_memory_meta(
+        pharmacy_id=pharmacy_id,
+        unique_products=int(snap_stats["cnt"] if snap_stats else 0),
+        total_units=float(snap_stats["pos_units"] if snap_stats else 0.0),
+        last_filename=filename or None,
+        last_source="daily_sales_update",
+        last_sales_applied_at=now_iso,
+        last_sales_applied_units=round(total_deducted_units, 2),
+    )
+
+    return {
+        "matched_stock_count": matched_stock_count,
+        "total_deducted_units": round(total_deducted_units, 2),
+        "updated_sales_count": updated_sales_count,
+        "total_sales_added_units": round(total_sales_added_units, 2),
+        "year_month": ym,
+    }
+
+
+def lookup_barcode_full(pharmacy_id: str, query: str) -> dict:
+    """
+    Hızlı Barkod Arama için tek seferde 3 kaynağı da arar:
+    1) Kendi Stok Hafızası (pharmacy_stock_snapshot)
+    2) Yıllık Satış Hafızası (pharmacy_monthly_sales)
+    3) Kardeş Eczaneler grubundaki diğer eczanelerin stokları (0 stok dahil)
+    """
+    raw_q = str(query or "").strip()
+    if not raw_q:
+        return {
+            "query": "",
+            "normalized_query": "",
+            "in_group": False,
+            "has_stock_memory": False,
+            "has_sales_memory": False,
+            "own_matches": [],
+            "sister_matches": [],
+        }
+
+    q_bc_norm = _norm_barcode_for_match(raw_q)
+    q_cf = raw_q.casefold()
+    from app.services.barcode_catalog import normalize_product_name as _cat_norm
+    q_pn_norm = _cat_norm(raw_q)
+
+    with get_connection() as conn:
+        own_snap_rows = conn.execute(
+            """
+            SELECT barcode, product_name, stock, monthly_avg_sales, updated_at
+            FROM pharmacy_stock_snapshot
+            WHERE pharmacy_id = ?
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+        sales_rows = conn.execute(
+            """
+            SELECT item_key, barcode, product_name, SUM(qty_sold) AS total_sold, COUNT(DISTINCT year_month) AS months_cnt
+            FROM pharmacy_monthly_sales
+            WHERE pharmacy_id = ?
+            GROUP BY item_key, barcode, product_name
+            """,
+            (pharmacy_id,),
+        ).fetchall()
+
+        h_meta = conn.execute(
+            "SELECT months_count FROM pharmacy_sales_history_meta WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchone()
+        global_months = max(1, int(h_meta["months_count"] if h_meta and h_meta["months_count"] else 1))
+
+        g_rows = conn.execute(
+            "SELECT group_id FROM sister_group_members WHERE pharmacy_id = ?",
+            (pharmacy_id,),
+        ).fetchall()
+        group_ids = [r["group_id"] for r in g_rows]
+        in_group = len(group_ids) > 0
+
+        sister_rows = []
+        name_map = {}
+        if in_group:
+            members = _get_members_for_group_ids(conn, group_ids, pharmacy_id, include_self=False)
+            if members:
+                sib_ids = [m["pharmacy_id"] for m in members]
+                name_map = {m["pharmacy_id"]: m["pharmacy_name"] for m in members}
+                ph = ",".join("?" for _ in sib_ids)
+                sister_rows = conn.execute(
+                    f"""
+                    SELECT pharmacy_id, barcode, product_name, stock, monthly_avg_sales, updated_at
+                    FROM pharmacy_stock_snapshot
+                    WHERE pharmacy_id IN ({ph})
+                    """,
+                    sib_ids,
+                ).fetchall()
+
+    # Satış hafızası indeksleri
+    sales_by_bc = {}
+    sales_by_name = {}
+    for sr in sales_rows:
+        s_entry = {
+            "barcode": str(sr["barcode"] or "-").strip() or "-",
+            "product_name": str(sr["product_name"] or "").strip(),
+            "total_sold": round(float(sr["total_sold"] or 0.0), 1),
+            "monthly_avg": round(float(sr["total_sold"] or 0.0) / max(1, int(global_months)), 2),
+        }
+        bn = _norm_barcode_for_match(s_entry["barcode"])
+        if bn:
+            sales_by_bc[bn] = s_entry
+        pnc = s_entry["product_name"].casefold()
+        if pnc:
+            sales_by_name[pnc] = s_entry
+
+    def _is_match(barcode_val: str, name_val: str) -> int:
+        # 3 = exact normalized barcode, 2 = partial barcode, 1 = product name match, 0 = no match
+        bn = _norm_barcode_for_match(barcode_val)
+        if q_bc_norm and bn:
+            if bn == q_bc_norm:
+                return 3
+            if len(q_bc_norm) >= 4 and (q_bc_norm in bn or bn in q_bc_norm):
+                return 2
+        if name_val:
+            ncf = name_val.casefold()
+            if q_cf in ncf:
+                return 1
+            if q_pn_norm and q_pn_norm in _cat_norm(name_val):
+                return 1
+        return 0
+
+    own_matches = []
+    seen_own = set()
+    for r in own_snap_rows:
+        b = str(r["barcode"] or "-").strip() or "-"
+        pn = str(r["product_name"] or "").strip()
+        score = _is_match(b, pn)
+        if score == 0:
+            continue
+        bn = _norm_barcode_for_match(b)
+        s_info = sales_by_bc.get(bn) if bn else None
+        if not s_info and pn:
+            s_info = sales_by_name.get(pn.casefold())
+        dedup_k = bn or pn.casefold()
+        seen_own.add(dedup_k)
+        snap_monthly = round(float(r["monthly_avg_sales"]), 2) if r["monthly_avg_sales"] is not None else None
+        own_matches.append({
+            "barcode": b,
+            "product_name": pn,
+            "stock": round(float(r["stock"] or 0.0), 2),
+            "monthly_avg": s_info["monthly_avg"] if s_info else snap_monthly,
+            "total_sold": s_info["total_sold"] if s_info else None,
+            "source": "Stok Hafızası",
+            "updated_at": r["updated_at"],
+            "_score": score,
+        })
+
+    # Stok hafızasında olmayan ama Satış hafızasında bulunan ürünler
+    for sr in sales_rows:
+        b = str(sr["barcode"] or "-").strip() or "-"
+        pn = str(sr["product_name"] or "").strip()
+        score = _is_match(b, pn)
+        if score == 0:
+            continue
+        bn = _norm_barcode_for_match(b)
+        dedup_k = bn or pn.casefold()
+        if dedup_k in seen_own:
+            continue
+        seen_own.add(dedup_k)
+        own_matches.append({
+            "barcode": b,
+            "product_name": pn,
+            "stock": None,
+            "monthly_avg": round(float(sr["total_sold"] or 0.0) / max(1, int(global_months)), 2),
+            "total_sold": round(float(sr["total_sold"] or 0.0), 1),
+            "source": "Satış Hafızası",
+            "updated_at": None,
+            "_score": score,
+        })
+
+    own_matches.sort(key=lambda x: (-x["_score"], -(x["stock"] if x["stock"] is not None else -1), x["product_name"].casefold()))
+    for m in own_matches:
+        m.pop("_score", None)
+
+    sister_matches = []
+    for r in sister_rows:
+        b = str(r["barcode"] or "-").strip() or "-"
+        pn = str(r["product_name"] or "").strip()
+        score = _is_match(b, pn)
+        if score == 0:
+            continue
+        sister_matches.append({
+            "pharmacy_id": r["pharmacy_id"],
+            "pharmacy_name": name_map.get(r["pharmacy_id"], "Kardeş Eczane"),
+            "barcode": b,
+            "product_name": pn,
+            "stock": round(float(r["stock"] or 0.0), 2),
+            "monthly_avg_sales": round(float(r["monthly_avg_sales"]), 2) if r["monthly_avg_sales"] is not None else None,
+            "updated_at": r["updated_at"],
+            "_score": score,
+        })
+
+    sister_matches.sort(key=lambda x: (-x["_score"], -x["stock"], x["pharmacy_name"].casefold()))
+    for m in sister_matches:
+        m.pop("_score", None)
+
+    return {
+        "query": raw_q,
+        "normalized_query": q_bc_norm or q_cf,
+        "in_group": in_group,
+        "has_stock_memory": len(own_snap_rows) > 0,
+        "has_sales_memory": len(sales_rows) > 0,
+        "own_matches": own_matches[:12],
+        "sister_matches": sister_matches[:20],
     }

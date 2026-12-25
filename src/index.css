@@ -3478,3 +3478,344 @@ textarea {
     display: none !important;
   }
 }
+
+
+/* ===== Hero Steady Outer Carousel ===== */
+.hero-stage-steady {
+  perspective: none;
+}
+
+.hero-outer-carousel-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  position: relative;
+  z-index: 2;
+}
+
+.hero-card-steady {
+  flex: 1 1 auto;
+  min-width: 0;
+  transform: none !important;
+  transition: box-shadow 0.2s ease;
+}
+
+.hero-outer-arrow {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--navy);
+  font-size: 1.5rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  user-select: none;
+}
+
+.hero-outer-arrow:hover {
+  background: var(--navy);
+  color: #ffffff;
+  border-color: var(--navy);
+  transform: scale(1.06);
+}
+
+.hero-outer-arrow:active {
+  transform: scale(0.96);
+}
+
+@media (max-width: 600px) {
+  .hero-outer-carousel-row {
+    gap: 6px;
+  }
+  .hero-outer-arrow {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    font-size: 1.25rem;
+  }
+}
+
+/* ===== Interactive Before / After Pharmacy Shelf Showcase ===== */
+.shelf-compare-section {
+  padding-top: 8px;
+}
+
+.shelf-compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.85fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+@media (max-width: 900px) {
+  .shelf-compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.shelf-compare-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shelf-compare-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  background: #e8f1f5;
+}
+
+.shelf-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.shelf-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.shelf-top-pill {
+  position: absolute;
+  top: 12px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  pointer-events: none;
+}
+
+.shelf-top-pill.after {
+  left: 12px;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.shelf-top-pill.before {
+  right: 12px;
+  background: #b45309;
+  color: #ffffff;
+}
+
+.shelf-callout {
+  position: absolute;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.shelf-callout.after {
+  border-left: 3px solid #10b981;
+}
+
+.shelf-callout.before {
+  border-left: 3px solid #d97706;
+}
+
+.shelf-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(15, 23, 42, 0.35);
+  transform: translateX(-1px);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.shelf-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 800;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25);
+  border: 1px solid #cbd5e1;
+}
+
+.shelf-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.shelf-play-btn {
+  padding: 6px 14px;
+  font-size: 0.82rem;
+}
+
+.shelf-drag-hint {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.shelf-metrics-card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.shelf-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.shelf-mode-toggle button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.shelf-mode-toggle button.active {
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.shelf-metrics-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.shelf-metrics-sub {
+  margin: -8px 0 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.shelf-metric-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.shelf-metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shelf-metric-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.shelf-metric-top strong.ok {
+  color: #059669;
+  font-size: 1rem;
+}
+
+.shelf-metric-top strong.warn {
+  color: #d97706;
+  font-size: 1rem;
+}
+
+.shelf-metric-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.shelf-metric-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
+.shelf-metric-fill.green {
+  background: linear-gradient(90deg, #10b981, #059669);
+}
+
+.shelf-metric-fill.amber {
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+}
+
+.shelf-metric-fill.navy {
+  background: linear-gradient(90deg, #2563eb, #1e3a5f);
+}
+
+.shelf-metric-note {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.shelf-disclaimer {
+  margin-top: auto;
+  font-size: 0.72rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+/* Mobile tweak for callouts */
+@media (max-width: 520px) {
+  .shelf-callout {
+    font-size: 0.62rem;
+    padding: 3px 6px;
+  }
+  .shelf-top-pill {
+    font-size: 0.62rem;
+    padding: 4px 8px;
+  }
+}

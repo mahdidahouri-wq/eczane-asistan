@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import ShelfCompareSection from "./ShelfCompareSection";
 
 const FEATURES = [
   {
@@ -80,10 +81,9 @@ const BAR_HEIGHTS = [38, 52, 46, 68, 74, 61, 88, 95, 79, 84, 66, 92];
 const BAR_LABELS = ["O", "Ş", "M", "N", "M", "H", "T", "A", "E", "E", "K", "A"];
 
 export default function LandingPage({ onOpenAuth }) {
-  const stageRef = useRef(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, mx: 50, my: 50, px: 0, py: 0, active: false });
   const [openFaq, setOpenFaq] = useState(0);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [autoTick, setAutoTick] = useState(0);
   const touchStartX = useRef(null);
   const SLIDE_COUNT = 4;
   const SLIDE_TITLES = [
@@ -93,8 +93,26 @@ export default function LandingPage({ onOpenAuth }) {
     "Ödeme Takvimi",
   ];
 
-  const goPrevSlide = () => setSlideIdx((i) => (i - 1 + SLIDE_COUNT) % SLIDE_COUNT);
-  const goNextSlide = () => setSlideIdx((i) => (i + 1) % SLIDE_COUNT);
+  // Auto-advance every 4.5s; resets whenever the user manually switches slides
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setSlideIdx((i) => (i + 1) % SLIDE_COUNT);
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [autoTick]);
+
+  const goPrevSlide = () => {
+    setSlideIdx((i) => (i - 1 + SLIDE_COUNT) % SLIDE_COUNT);
+    setAutoTick((t) => t + 1);
+  };
+  const goNextSlide = () => {
+    setSlideIdx((i) => (i + 1) % SLIDE_COUNT);
+    setAutoTick((t) => t + 1);
+  };
+  const goToSlide = (idx) => {
+    setSlideIdx(idx);
+    setAutoTick((t) => t + 1);
+  };
 
   const handleTouchStart = (e) => {
     if (e.touches && e.touches.length === 1) {
@@ -109,29 +127,6 @@ export default function LandingPage({ onOpenAuth }) {
       if (dx < 0) goNextSlide();
       else goPrevSlide();
     }
-  };
-
-  const handleStageMove = (e) => {
-    const el = stageRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width;
-    const y = (e.clientY - rect.top) / rect.height;
-    const ry = (x - 0.5) * 16;
-    const rx = (0.5 - y) * 14;
-    setTilt({
-      rx: Number(rx.toFixed(2)),
-      ry: Number(ry.toFixed(2)),
-      mx: Math.round(x * 100),
-      my: Math.round(y * 100),
-      px: Number(((x - 0.5) * 28).toFixed(1)),
-      py: Number(((y - 0.5) * 22).toFixed(1)),
-      active: true,
-    });
-  };
-
-  const handleStageLeave = () => {
-    setTilt({ rx: 0, ry: 0, mx: 50, my: 50, px: 0, py: 0, active: false });
   };
 
   return (
@@ -172,58 +167,41 @@ export default function LandingPage({ onOpenAuth }) {
           </div>
         </div>
 
-        {/* Interactive 3D Cursor-Reactive Stage */}
+        {/* Steady Preview Carousel Stage with Outer Arrows */}
         <div
-          ref={stageRef}
-          className="hero-stage"
-          onMouseMove={handleStageMove}
-          onMouseLeave={handleStageLeave}
-          aria-label="Etkileşimli Eczane Asistan önizleme paneli"
+          className="hero-stage hero-stage-steady"
+          aria-label="Eczane Asistan önizleme paneli"
         >
-          <div
-            className="hero-orb hero-orb-1"
-            style={{ transform: `translate3d(${tilt.px * -0.9}px, ${tilt.py * -0.9}px, 0)` }}
-          />
-          <div
-            className="hero-orb hero-orb-2"
-            style={{ transform: `translate3d(${tilt.px * 0.8}px, ${tilt.py * 0.8}px, 0)` }}
-          />
+          <div className="hero-orb hero-orb-1" />
+          <div className="hero-orb hero-orb-2" />
 
-          <div
-            className={`hero-card-3d ${tilt.active ? "is-tilting" : ""}`}
-            style={{
-              transform: `perspective(1200px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              "--mx": `${tilt.mx}%`,
-              "--my": `${tilt.my}%`,
-            }}
-          >
-            <div className="hero-card-glow" />
+          <div className="hero-outer-carousel-row">
+            <button
+              type="button"
+              className="hero-outer-arrow prev"
+              onClick={goPrevSlide}
+              aria-label="Önceki görsel"
+            >
+              ‹
+            </button>
 
-            <div className="mock-topbar">
-              <div className="mock-dots">
-                <span />
-                <span />
-                <span />
+            <div className="hero-card-3d hero-card-steady">
+              <div className="mock-topbar">
+                <div className="mock-dots">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span className="mock-title">{SLIDE_TITLES[slideIdx]} • Önizleme</span>
+                <span className="mock-live-badge">● Aktif</span>
               </div>
-              <span className="mock-title">{SLIDE_TITLES[slideIdx]} • Önizleme</span>
-              <span className="mock-live-badge">● Aktif</span>
-            </div>
 
-            <div className="hero-carousel-shell">
-              <button
-                type="button"
-                className="hero-carousel-side-btn prev"
-                onClick={goPrevSlide}
-                aria-label="Önceki görsel"
-              >
-                ‹
-              </button>
-
-              <div
-                className="hero-carousel-viewport"
-                onTouchStart={handleTouchStart}
-                onTouchEnd={handleTouchEnd}
-              >
+              <div className="hero-carousel-shell">
+                <div
+                  className="hero-carousel-viewport"
+                  onTouchStart={handleTouchStart}
+                  onTouchEnd={handleTouchEnd}
+                >
                 <div
                   className="hero-carousel-track"
                   style={{ transform: `translateX(-${slideIdx * 100}%)` }}
@@ -444,14 +422,6 @@ export default function LandingPage({ onOpenAuth }) {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="hero-carousel-side-btn next"
-                onClick={goNextSlide}
-                aria-label="Sonraki görsel"
-              >
-                ›
-              </button>
             </div>
 
             <div className="hero-carousel-dots hero-carousel-dots-only" role="tablist" aria-label="Önizleme görselleri">
@@ -463,29 +433,26 @@ export default function LandingPage({ onOpenAuth }) {
                   aria-selected={slideIdx === idx}
                   aria-label={title}
                   className={`hero-carousel-dot ${slideIdx === idx ? "active" : ""}`}
-                  onClick={() => setSlideIdx(idx)}
+                  onClick={() => goToSlide(idx)}
                 />
               ))}
             </div>
-          </div>
+            </div>
 
-          {/* Floating Parallax Chips */}
-          <div
-            className="hero-float-chip chip-top-left"
-            style={{ transform: `translate3d(${tilt.px * 1.15}px, ${tilt.py * 1.15}px, 0)` }}
-          >
-            <span className="float-dot green" />
-            263/263 stok eşleşti
-          </div>
-          <div
-            className="hero-float-chip chip-bottom-right"
-            style={{ transform: `translate3d(${tilt.px * -1.1}px, ${tilt.py * -1.1}px, 0)` }}
-          >
-            <span className="float-dot amber" />
-            Ölü sermaye tespit edildi
+            <button
+              type="button"
+              className="hero-outer-arrow next"
+              onClick={goNextSlide}
+              aria-label="Sonraki görsel"
+            >
+              ›
+            </button>
           </div>
         </div>
       </section>
+
+      {/* Interactive Before / After Pharmacy Shelf Showcase */}
+      <ShelfCompareSection />
 
       {/* Features */}
       <section id="ozellikler" className="landing-section">

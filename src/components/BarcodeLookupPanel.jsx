@@ -1,18 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { matchSisterStock } from "../api/sisterApi";
-
-function getBarcodeKey(barcode, productName) {
-  const b = String(barcode || "").trim();
-  if (b && b !== "-") return b;
-  return String(productName || "").trim().toUpperCase();
-}
+import { barcodeLookup } from "../api/stockApi";
 
 export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
-  const [sisterResult, setSisterResult] = useState(null);
-  const [sisterLoading, setSisterLoading] = useState(false);
+  const [lookupResult, setLookupResult] = useState(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
   const [searchedKey, setSearchedKey] = useState("");
 
   const videoRef = useRef(null);
@@ -45,7 +39,7 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
   }, [analysis, outOfStockItems]);
 
   const localMatches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().toLowerCase().replace(/\.0$/, "");
     if (!q) return [];
     return localIndex
       .filter(
@@ -72,36 +66,27 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
     return () => stopCamera();
   }, []);
 
-  const runSisterLookup = async (rawVal, fallbackName = "") => {
+  const runLookup = async (rawVal) => {
     const val = String(rawVal || "").trim();
     if (!val) return;
-    const cleanDigits = val.replace(/\.0$/, "").replace(/\s+/g, "");
-    const isBarcode = /^\d{6,14}$/.test(cleanDigits);
-    const barcode = isBarcode ? cleanDigits : "-";
-    const product_name = fallbackName || (isBarcode ? "" : val);
-    setSearchedKey(val);
-    setSisterLoading(true);
-    setSisterResult(null);
+    const cleanVal = val.replace(/\.0$/, "");
+    setSearchedKey(cleanVal);
+    setLookupLoading(true);
+    setLookupResult(null);
     try {
-      const res = await matchSisterStock([{ barcode, product_name }], { includeSelf: true });
-      const key = getBarcodeKey(barcode, product_name);
-      const matchesMap = res?.matches || {};
-      const entry =
-        matchesMap[key] ||
-        matchesMap[barcode] ||
-        matchesMap[product_name.toUpperCase()] ||
-        Object.values(matchesMap)[0] ||
-        null;
-      setSisterResult({
-        inGroup: Boolean(res?.in_group),
-        entry,
-        barcode,
-        product_name,
-      });
+      const res = await barcodeLookup(cleanVal);
+      setLookupResult(res);
     } catch {
-      setSisterResult({ inGroup: false, entry: null, barcode, product_name, error: true });
+      setLookupResult({
+        error: true,
+        in_group: false,
+        has_stock_memory: false,
+        has_sales_memory: false,
+        own_matches: [],
+        sister_matches: [],
+      });
     } finally {
-      setSisterLoading(false);
+      setLookupLoading(false);
     }
   };
 
@@ -109,8 +94,7 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
     e.preventDefault();
     const val = query.trim();
     if (!val) return;
-    const bestLocal = localMatches[0];
-    runSisterLookup(bestLocal?.barcode && bestLocal.barcode !== "-" ? bestLocal.barcode : val, bestLocal?.product_name || "");
+    runLookup(val);
   };
 
   const startCamera = async () => {
@@ -145,7 +129,7 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
               const code = String(codes[0].rawValue).trim();
               stopCamera();
               setQuery(code);
-              runSisterLookup(code, "");
+              runLookup(code);
               return;
             }
           } catch {
@@ -168,13 +152,16 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
     }
   };
 
+  const ownMatches = lookupResult?.own_matches || [];
+  const sisterMatches = lookupResult?.sister_matches || [];
+
   return (
     <section className="panel barcode-panel" aria-label="Barkod ile Hızlı Ürün Sorgulama">
       <div className="barcode-header">
         <div>
           <h2 className="table-title" style={{ margin: 0 }}>Hızlı Barkod Arama</h2>
           <span className="barcode-subtitle">
-            Barkod veya ürün adı yazın; stok ve kardeş eczane durumunu tek ekranda görün.
+            Barkod veya ürün adı yazın; Stok Hafızası, Satış Hafızası ve kardeş eczane durumunu tek ekranda görün.
           </span>
         </div>
         <button
@@ -201,8 +188,8 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button type="submit" className="btn btn-primary" disabled={!query.trim() || sisterLoading}>
-          {sisterLoading ? "Aranıyor..." : "Sorgula"}
+        <button type="submit" className="btn btn-primary" disabled={!query.trim() || lookupLoading}>
+          {lookupLoading ? "Aranıyor..." : "Sorgula"}
         </button>
       </form>
 
@@ -219,11 +206,20 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
         </div>
       )}
 
-      {localMatches.length > 0 && (
+      {!searchedKey && localMatches.length > 0 && (
         <div className="barcode-results">
-          <div className="barcode-section-label">Kendi Kayıtlarınızdaki Eşleşmeler</div>
+          <div className="barcode-section-label">Anlık Rapordaki Eşleşmeler</div>
           {localMatches.map((it, idx) => (
-            <div key={`${it.barcode}-${idx}`} className="barcode-result-row">
+            <div
+              key={`${it.barcode}-${idx}`}
+              className="barcode-result-row"
+              style={{ cursor: "pointer" }}
+              onClick={() => {
+                const target = it.barcode && it.barcode !== "-" ? it.barcode : it.product_name;
+                setQuery(target);
+                runLookup(target);
+              }}
+            >
               <div style={{ minWidth: 0 }}>
                 <div className="barcode-prod-name">{it.product_name}</div>
                 <div className="barcode-prod-meta">
@@ -238,26 +234,71 @@ export default function BarcodeLookupPanel({ analysis, outOfStockItems = [] }) {
         </div>
       )}
 
-      {searchedKey && !sisterLoading && sisterResult && (
-        <div className="barcode-sister-box">
-          <div className="barcode-section-label">Kardeş Eczane Durumu ({searchedKey})</div>
-          {sisterResult.error ? (
-            <span className="barcode-prod-meta">Kardeş eczane sorgusu şu an yapılamadı.</span>
-          ) : !sisterResult.inGroup ? (
-            <span className="barcode-prod-meta">Aktif bir kardeş eczane grubunda değilsiniz.</span>
-          ) : Array.isArray(sisterResult.entry) && sisterResult.entry.length > 0 ? (
-            <div className="barcode-sister-list">
-              {sisterResult.entry.map((m, i) => (
-                <div key={i} className="barcode-sister-row">
-                  <span>{m.pharmacy_name || "Kardeş Eczane"}</span>
-                  <span className="barcode-badge ok">Stok: {m.stock ?? m.current_stock ?? "Var"}{m.monthly_avg_sales != null ? ` • ${m.monthly_avg_sales}/ay` : ""}</span>
-                </div>
-              ))}
+      {searchedKey && !lookupLoading && lookupResult && (
+        <>
+          <div className="barcode-results">
+            <div className="barcode-section-label">
+              Kendi Stok ve Satış Bilgisi ({searchedKey})
             </div>
-          ) : (
-            <span className="barcode-prod-meta">Gruptaki eczanelerde bu ürün eşleşmedi.</span>
-          )}
-        </div>
+            {lookupResult.error ? (
+              <span className="barcode-prod-meta">Sorgu şu an yapılamadı. Lütfen tekrar deneyin.</span>
+            ) : ownMatches.length > 0 ? (
+              ownMatches.map((it, idx) => {
+                const st = it.stock;
+                const badgeTone = st === null ? "neutral" : st <= 0 ? "danger" : st <= 3 ? "warn" : "ok";
+                const badgeText = st === null ? it.source : `Stok: ${st}`;
+                return (
+                  <div key={`${it.barcode}-${idx}`} className="barcode-result-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="barcode-prod-name">{it.product_name}</div>
+                      <div className="barcode-prod-meta">
+                        Barkod: {it.barcode}
+                        {it.monthly_avg !== null && it.monthly_avg !== undefined ? ` • Aylık ort.: ${Number(it.monthly_avg).toFixed(1)}` : ""}
+                        {it.total_sold !== null && it.total_sold !== undefined ? ` • Toplam satış: ${Number(it.total_sold).toFixed(1)}` : ""}
+                        {it.source ? ` • ${it.source}` : ""}
+                      </div>
+                    </div>
+                    <span className={`barcode-badge ${badgeTone}`}>{badgeText}</span>
+                  </div>
+                );
+              })
+            ) : (
+              <span className="barcode-prod-meta">
+                {!lookupResult.has_stock_memory && !lookupResult.has_sales_memory
+                  ? "Henüz Stok Hafızası veya Satış Hafızası yüklenmemiş."
+                  : "Kendi Stok ve Satış Hafızanızda bu ürün eşleşmedi."}
+              </span>
+            )}
+          </div>
+
+          <div className="barcode-sister-box">
+            <div className="barcode-section-label">Kardeş Eczane Durumu ({searchedKey})</div>
+            {lookupResult.error ? (
+              <span className="barcode-prod-meta">Kardeş eczane sorgusu şu an yapılamadı.</span>
+            ) : !lookupResult.in_group ? (
+              <span className="barcode-prod-meta">Aktif bir kardeş eczane grubunda değilsiniz.</span>
+            ) : sisterMatches.length > 0 ? (
+              <div className="barcode-sister-list">
+                {sisterMatches.map((m, i) => (
+                  <div key={`${m.pharmacy_id}-${i}`} className="barcode-sister-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600 }}>{m.pharmacy_name || "Kardeş Eczane"}</div>
+                      <div className="barcode-prod-meta">
+                        {m.product_name} • {m.barcode}
+                        {m.monthly_avg_sales != null ? ` • ${m.monthly_avg_sales}/ay` : ""}
+                      </div>
+                    </div>
+                    <span className={`barcode-badge ${m.stock > 0 ? "ok" : "danger"}`}>
+                      Stok: {m.stock}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <span className="barcode-prod-meta">Gruptaki diğer eczanelerde bu ürün eşleşmedi.</span>
+            )}
+          </div>
+        </>
       )}
     </section>
   );

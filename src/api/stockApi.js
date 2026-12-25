@@ -423,3 +423,51 @@ export async function removeOutOfStockItem(itemKey) {
   }
   return response.json();
 }
+
+
+export async function getStockMemoryStatus() {
+  const response = await fetch(`${API_BASE}/stock/memory/status`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Stok hafızası durumu alınamadı.");
+  }
+  return response.json();
+}
+
+export async function uploadStockMemory(file, periodDays = 30) {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("period_days", String(periodDays));
+  const response = await fetch(`${API_BASE}/stock/memory/upload`, {
+    method: "POST",
+    headers: _authHeaders(),
+    body: formData,
+  });
+  if (!response.ok) {
+    await _handleError(response, "Stok raporu yüklenirken hata oluştu.");
+  }
+  return response.json();
+}
+
+export async function resetStockMemory() {
+  const response = await fetch(`${API_BASE}/stock/memory/reset`, {
+    method: "DELETE",
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Stok hafızası temizlenemedi.");
+  }
+  return response.json();
+}
+
+export async function barcodeLookup(query) {
+  const params = new URLSearchParams({ q: String(query || "").trim() });
+  const response = await fetch(`${API_BASE}/stock/barcode-lookup?${params.toString()}`, {
+    headers: _authHeaders(),
+  });
+  if (!response.ok) {
+    await _handleError(response, "Barkod sorgusu yapılamadı.");
+  }
+  return response.json();
+}
