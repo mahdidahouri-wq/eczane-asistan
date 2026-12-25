@@ -3835,3 +3835,163 @@ textarea {
 .shelf-compare-stage {
   background: #e2e8f0;
 }
+
+
+/* ===== Shelf Compare Typography & Handle Polish ===== */
+.shelf-compare-section,
+.shelf-compare-section button,
+.shelf-compare-section span,
+.shelf-compare-section h3,
+.shelf-compare-section h4,
+.shelf-compare-section p {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.shelf-compare-section .landing-section-head h3 {
+  letter-spacing: -0.025em;
+  font-weight: 800;
+}
+
+.shelf-compare-section .landing-section-head p {
+  letter-spacing: -0.005em;
+  font-weight: 450;
+}
+
+.shelf-divider {
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.72),
+    #ffffff 18%,
+    #ffffff 82%,
+    rgba(255, 255, 255, 0.72)
+  );
+  box-shadow: 0 0 12px rgba(15, 23, 42, 0.32), 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
+.shelf-handle {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #0f294a;
+  border: 2px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 8px 24px rgba(15, 23, 42, 0.24),
+    0 0 0 1px rgba(15, 41, 74, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.shelf-handle svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.shelf-compare-stage:hover .shelf-handle {
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow:
+    0 10px 28px rgba(15, 41, 74, 0.3),
+    0 0 0 3px rgba(16, 185, 129, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.shelf-compare-stage:active .shelf-handle {
+  transform: translate(-50%, -50%) scale(0.98);
+  background: #ffffff;
+}
+
+.shelf-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-left: 1px solid rgba(255, 255, 255, 0.85) !important;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #0f172a;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+
+.shelf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.shelf-dot.after {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+}
+
+.shelf-dot.before {
+  background: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+}
+
+.shelf-top-pill {
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  font-size: 0.73rem;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.shelf-top-pill.after {
+  background: rgba(15, 118, 110, 0.92);
+}
+
+.shelf-top-pill.before {
+  background: rgba(180, 83, 9, 0.92);
+}
+
+.shelf-metrics-title {
+  letter-spacing: -0.02em;
+  font-weight: 800;
+  font-size: 1.18rem;
+}
+
+.shelf-metric-top strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.shelf-mode-toggle button {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 520px) {
+  .shelf-handle {
+    width: 38px;
+    height: 38px;
+  }
+  .shelf-handle svg {
+    width: 17px;
+    height: 17px;
+  }
+  .shelf-callout {
+    font-size: 0.62rem;
+    padding: 3px 7px;
+    gap: 4px;
+  }
+  .shelf-dot {
+    width: 5px;
+    height: 5px;
+  }
+}
