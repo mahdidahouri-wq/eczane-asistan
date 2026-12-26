@@ -751,11 +751,17 @@ def replace_pharmacy_stock_snapshot(pharmacy_id: str, items: List[dict]) -> dict
         key = f"b:{barcode.lower()}" if barcode != "-" else f"n:{norm_name}"
         if key in deduped:
             prev = deduped[key]
+            prev_name = prev[3]
+            prev_stock = prev[4]
             prev_sales = prev[5]
             if prev_sales is not None and monthly_val is not None:
                 monthly_val = round(prev_sales + monthly_val, 2)
             elif prev_sales is not None and monthly_val is None:
                 monthly_val = prev_sales
+            # Aynı anahtarda mükerrer satır geldiğinde dolu/pozitif stoğu 0 ile ezme
+            if stock == 0.0 and prev_stock != 0.0:
+                stock = prev_stock
+                product_name = prev_name
         deduped[key] = (pharmacy_id, key, barcode, product_name, stock, monthly_val, now)
 
     with get_connection() as conn:
