@@ -32,6 +32,7 @@ _LOOSE_NAME_TO_BARCODE_CACHE: Optional[Dict[str, str]] = None
 _COMPACT_NAME_TO_BARCODE_CACHE: Optional[Dict[str, str]] = None
 _OCR_SKELETON_CACHE: Optional[Dict[str, Tuple[str, str]]] = None  # skel -> (barcode, orig_digits)
 _OCR_SKELETON_KEYS: Optional[List[str]] = None
+_OCR_SKELETON_BY_DIGITS: Optional[Dict[str, List[str]]] = None
 _BARCODE_TO_NAME_CACHE: Optional[Dict[str, str]] = None
 _LOOKUP_MEMO: Dict[str, Optional[str]] = {}
 
@@ -100,12 +101,13 @@ def _extract_digits(compact_text: str) -> str:
 def invalidate_catalog_cache() -> None:
     """Katalog güncellendiğinde bellek önbelleğini sıfırlar."""
     global _NAME_TO_BARCODE_CACHE, _LOOSE_NAME_TO_BARCODE_CACHE
-    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS, _BARCODE_TO_NAME_CACHE
+    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS, _OCR_SKELETON_BY_DIGITS, _BARCODE_TO_NAME_CACHE
     _NAME_TO_BARCODE_CACHE = None
     _LOOSE_NAME_TO_BARCODE_CACHE = None
     _COMPACT_NAME_TO_BARCODE_CACHE = None
     _OCR_SKELETON_CACHE = None
     _OCR_SKELETON_KEYS = None
+    _OCR_SKELETON_BY_DIGITS = None
     _BARCODE_TO_NAME_CACHE = None
     _LOOKUP_MEMO.clear()
 
@@ -163,7 +165,7 @@ def _load_csv_into_caches(
 def _ensure_caches() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]], List[str]]:
     """Önbellekleri önce veritabanından, boş veya hata varsa CSV'den doldurur."""
     global _NAME_TO_BARCODE_CACHE, _LOOSE_NAME_TO_BARCODE_CACHE
-    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS, _BARCODE_TO_NAME_CACHE
+    global _COMPACT_NAME_TO_BARCODE_CACHE, _OCR_SKELETON_CACHE, _OCR_SKELETON_KEYS, _OCR_SKELETON_BY_DIGITS, _BARCODE_TO_NAME_CACHE
     if (
         _NAME_TO_BARCODE_CACHE is not None
         and _LOOSE_NAME_TO_BARCODE_CACHE is not None
@@ -207,6 +209,9 @@ def _ensure_caches() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Di
         exact_map, loose_map, compact_map, skeleton_map = _load_csv_into_caches(CATALOG_CSV_PATH)
 
     skeleton_keys = list(skeleton_map.keys())
+    skeleton_by_digits: Dict[str, List[str]] = {}
+    for sk, (_, orig_d) in skeleton_map.items():
+        skeleton_by_digits.setdefault(orig_d, []).append(sk)
     bc_to_name: Dict[str, str] = {}
     # Always build barcode -> clean canonical product_name map from DB or CSV
     try:
@@ -237,6 +242,7 @@ def _ensure_caches() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Di
         _COMPACT_NAME_TO_BARCODE_CACHE = compact_map
         _OCR_SKELETON_CACHE = skeleton_map
         _OCR_SKELETON_KEYS = skeleton_keys
+        _OCR_SKELETON_BY_DIGITS = skeleton_by_digits
     return exact_map, loose_map, compact_map, skeleton_map, skeleton_keys
 
 
@@ -333,12 +339,14 @@ def find_barcode_by_name(product_name: str) -> Optional[str]:
 
     if result is None and skel and len(skel) >= 6:
         q_digits = _extract_digits(compact)
-        candidates = difflib.get_close_matches(skel, skeleton_keys, n=3, cutoff=0.90)
-        for cand in candidates:
-            bc_str, cand_digits = skeleton_map[cand]
-            if cand_digits == q_digits:
-                result = bc_str
-                break
+        pool = (_OCR_SKELETON_BY_DIGITS.get(q_digits, []) if _OCR_SKELETON_BY_DIGITS is not None else skeleton_keys)
+        if pool:
+            candidates = difflib.get_close_matches(skel, pool, n=3, cutoff=0.90)
+            for cand in candidates:
+                bc_str, cand_digits = skeleton_map[cand]
+                if cand_digits == q_digits:
+                    result = bc_str
+                    break
 
     _LOOKUP_MEMO[product_name] = result
     return result

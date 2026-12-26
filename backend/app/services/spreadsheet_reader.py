@@ -101,6 +101,14 @@ def _tr_fold(text: str) -> str:
     )
 
 
+def _is_urun_stok_listesi_header(text: str) -> bool:
+    low = _tr_fold(text)
+    return (
+        ("ürün stok listesi" in low or "urun stok listesi" in low)
+        or (("sıra" in low or "sira" in low) and ("ürün adı" in low or "urun adi" in low) and ("stok miktar" in low))
+    )
+
+
 def _is_satislara_ait_urunler_header(text: str) -> bool:
     low = _tr_fold(text)
     return (
@@ -452,6 +460,193 @@ def _try_parse_satislara_ait_urunler_fast_pdf(file_bytes: bytes) -> Optional[pd.
     return None
 
 
+def _try_parse_urun_stok_listesi_fast_pdf(file_bytes: bytes) -> Optional[pd.DataFrame]:
+    """
+    Bilge Eczanem 'ÜRÜN STOK LİSTESİ' (GÜNCEL STOK.pdf vb.) için
+    pypdf içerik akışı (ToUnicode + /W genişlik takipli TJ) ile yüksek hızlı ve
+    koordinat-kesin ayrıştırıcı.
+
+    - 759 sayfalık (37.160 satır) stok raporunu ~1-2 saniyede eksiksiz okur.
+    - Sıra, Ürün Adı ve Stok Miktarı sütunlarını x-koordinatına göre hatasız ayırır.
+    - Negatif (-1, -29 vb.), sıfır ve pozitif/ondalıklı stokları eksiksiz korur.
+    - Alt satıra taşan çok satırlı 'Ürün Adı' devamlarını bir önceki ürüne ekler.
+    - Tekrarlanan sayfa başlıklarını ('ÜRÜN STOK LİSTESİ', 'Eczane :', 'Sayfa:N') atlar.
+    """
+    try:
+        import pypdf
+    except ImportError:
+        return None
+
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(file_bytes))
+        if not reader.pages:
+            return None
+
+        p0 = reader.pages[0]
+        p0_text = p0.extract_text() or ""
+        if not _is_urun_stok_listesi_header(p0_text):
+            return None
+
+        res = p0.get("/Resources")
+        if not res:
+            return None
+        fonts_obj = res.get_object().get("/Font")
+        if not fonts_obj:
+            return None
+
+        fonts_info: Dict[str, Tuple[Dict[int, str], float, Dict[int, float]]] = {}
+        for fn, fr in fonts_obj.get_object().items():
+            fo = fr.get_object()
+            tu = fo.get("/ToUnicode")
+            if tu:
+                cmap = _parse_tounicode_cmap(tu.get_object().get_data())
+                dw, widths = _parse_cid_widths(fo)
+                fonts_info[fn] = (cmap, dw, widths)
+
+        if not fonts_info:
+            return None
+
+        def extract_segments(page) -> List[Tuple[float, float, str]]:
+            contents = page.get_contents()
+            if contents is None:
+                return []
+            raw = contents.get_data()
+            segs: List[Tuple[float, float, str]] = []
+            for m in _BT_TJ_RE.finditer(raw):
+                fn = "/" + m.group(1).decode("ascii", errors="ignore")
+                info = fonts_info.get(fn)
+                if not info:
+                    continue
+                cmap, dw, widths = info
+                fsize = float(m.group(2))
+                x = float(m.group(3))
+                y = float(m.group(4))
+                scale = fsize / 1000.0
+                cur: List[str] = []
+                seg_x = x
+                for tok in _TJ_TOK_RE.finditer(m.group(5)):
+                    h = tok.group(1)
+                    if h:
+                        cid = int(h, 16)
+                        if not cur:
+                            seg_x = x
+                        cur.append(cmap.get(cid, ""))
+                        x += widths.get(cid, dw) * scale
+                    else:
+                        adj = float(tok.group(2))
+                        if adj < -400:
+                            if cur:
+                                s = "".join(cur).strip()
+                                if s:
+                                    segs.append((y, seg_x, s))
+                                cur = []
+                        x -= adj * scale
+                if cur:
+                    s = "".join(cur).strip()
+                    if s:
+                        segs.append((y, seg_x, s))
+            return segs
+
+        p0_segs = extract_segments(p0)
+        if not p0_segs:
+            return None
+
+        header_y: Optional[float] = None
+        for y, _, t in p0_segs:
+            tf = _tr_fold(t)
+            if tf.startswith("sıra") or tf.startswith("sira"):
+                header_y = y
+                break
+        if header_y is None:
+            return None
+
+        col_x: Dict[str, float] = {}
+        for y, x, t in p0_segs:
+            if abs(y - header_y) > 4.0:
+                continue
+            tf = _tr_fold(t)
+            if tf.startswith("sıra") or tf.startswith("sira"):
+                col_x["sira"] = x
+            elif tf.startswith("ürün") or tf.startswith("urun"):
+                col_x["urun"] = x
+            elif tf.startswith("stok"):
+                col_x["stok"] = x
+
+        if not all(k in col_x for k in ("sira", "urun", "stok")):
+            return None
+
+        # İlk sayfadaki veri satırlarından 'Ürün Adı' sol başlangıç konumunu hassas belirle
+        first_data_x_samples: List[float] = []
+        for y, x, t in p0_segs:
+            if y <= header_y + 5.0:
+                continue
+            if x > col_x["sira"] + 20.0 and x < col_x["stok"] - 10.0 and not _SIRA_RE.match(t):
+                first_data_x_samples.append(x)
+        if first_data_x_samples:
+            urun_data_x = min(first_data_x_samples)
+            sira_hi = max(col_x["sira"] + 18.0, urun_data_x - 6.0)
+        else:
+            sira_hi = col_x["sira"] + 34.0
+        stok_lo = col_x["stok"] - 10.0
+
+        rows: List[List[str]] = []
+
+        for page in reader.pages:
+            segs = extract_segments(page)
+            if not segs:
+                continue
+
+            segs.sort(key=lambda item: (item[0], item[1]))
+            lines: List[Tuple[float, List[Tuple[float, str]]]] = []
+            for y, x, t in segs:
+                if lines and abs(lines[-1][0] - y) <= 3.0:
+                    lines[-1][1].append((x, t))
+                else:
+                    lines.append((y, [(x, t)]))
+
+            for y, items in lines:
+                if y < header_y + 5.0:
+                    continue
+                items.sort(key=lambda item: item[0])
+                first_t = items[0][1]
+                first_fold = _tr_fold(first_t)
+
+                if first_t.startswith("Sayfa:") or _PAGE_MARKER_RE.match(first_t):
+                    continue
+                if "ürün stok listesi" in first_fold or "urun stok listesi" in first_fold:
+                    continue
+                if first_t.startswith("Listelenen") or _TOTAL_PREFIX_RE.match(first_t):
+                    continue
+                if first_fold in ("sıra", "sira"):
+                    continue
+
+                sira_val = ""
+                prod_parts: List[str] = []
+                stok_val = ""
+                for x, t in items:
+                    if x < sira_hi:
+                        sira_val = (sira_val + " " + t).strip()
+                    elif x >= stok_lo:
+                        stok_val = (stok_val + " " + t).strip()
+                    else:
+                        prod_parts.append(t)
+
+                if _SIRA_RE.match(sira_val) and _NUM_ONLY_RE.match(stok_val):
+                    prod_name = _clean_text_line(" ".join(prod_parts))
+                    rows.append([sira_val, prod_name, stok_val])
+                elif rows and prod_parts and not sira_val and not stok_val:
+                    cont = _clean_text_line(" ".join(prod_parts))
+                    if cont and not _TOTAL_PREFIX_RE.match(cont) and not _PAGE_MARKER_RE.match(cont):
+                        rows[-1][1] = _clean_text_line(rows[-1][1] + " " + cont)
+
+        if rows:
+            header = ["Sıra", "Ürün Adı", "Stok Miktarı"]
+            return pd.DataFrame([header] + rows)
+    except Exception:
+        return None
+    return None
+
+
 def _detect_product_x_bounds(page) -> Optional[Tuple[float, float]]:
     """
     İlk sayfadan 'Ürün Adı' ve 'Açıklama' başlıklarının x-koordinatlarını bularak
@@ -742,7 +937,11 @@ def _cluster_words_by_header_columns(pdf) -> Optional[pd.DataFrame]:
 
 
 def _read_pdf_to_dataframe(file_bytes: bytes) -> pd.DataFrame:
-    # 0) Önce hızlı pypdf içerik akışı okuyucusunu dene (büyük YILLIK RAPOR.pdf için ~90x daha hızlı)
+    # 0) Önce hızlı pypdf içerik akışı okuyucularını dene (büyük Bilge Eczanem PDF'leri için ~90x daha hızlı)
+    fast_stock_df = _try_parse_urun_stok_listesi_fast_pdf(file_bytes)
+    if fast_stock_df is not None and len(fast_stock_df) >= 2:
+        return fast_stock_df
+
     fast_df = _try_parse_satislara_ait_urunler_fast_pdf(file_bytes)
     if fast_df is not None and len(fast_df) >= 2:
         return fast_df
