@@ -541,15 +541,22 @@ async def mf_analyze_product(
             raise HTTPException(status_code=400, detail="Mevcut stok geçerli bir sayı olmalıdır.")
     else:
         bc_val = (selected_item["barcode"] or "").strip()
-        if bc_val and bc_val != "-":
-            with get_connection() as conn:
+        pname_val = (selected_item["product_name"] or "").strip()
+        with get_connection() as conn:
+            snap = None
+            if bc_val and bc_val != "-":
                 snap = conn.execute(
-                    "SELECT stock FROM pharmacy_stock_snapshot WHERE pharmacy_id = ? AND LOWER(barcode) = LOWER(?) LIMIT 1",
+                    "SELECT stock FROM pharmacy_stock_snapshot WHERE pharmacy_id = ? AND LOWER(barcode) = LOWER(?) ORDER BY (CASE WHEN stock != 0 THEN 0 ELSE 1 END) LIMIT 1",
                     (pharmacy_id, bc_val),
                 ).fetchone()
-                if snap and snap["stock"] is not None:
-                    cur_stock = max(0.0, float(snap["stock"]))
-                    auto_stock_used = True
+            if (not snap or snap["stock"] is None) and pname_val:
+                snap = conn.execute(
+                    "SELECT stock FROM pharmacy_stock_snapshot WHERE pharmacy_id = ? AND LOWER(product_name) = LOWER(?) ORDER BY (CASE WHEN stock != 0 THEN 0 ELSE 1 END) LIMIT 1",
+                    (pharmacy_id, pname_val),
+                ).fetchone()
+            if snap and snap["stock"] is not None:
+                cur_stock = max(0.0, float(snap["stock"]))
+                auto_stock_used = True
 
     profile = selected_item["monthly_profile"]
     annual_monthly_avg = float(selected_item["monthly_avg"] or 0.0)
