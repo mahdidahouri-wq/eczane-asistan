@@ -329,7 +329,11 @@ class _PgConnWrapper:
     def executemany(self, sql: str, seq_of_params):
         pg_sql = sql.replace("?", "%s")
         cur = self._conn.cursor(cursor_factory=self._cursor_cls)
-        cur.executemany(pg_sql, seq_of_params)
+        params_list = list(seq_of_params)
+        if not params_list:
+            return cur
+        from psycopg2.extras import execute_batch
+        execute_batch(cur, pg_sql, params_list, page_size=500)
         return cur
 
     def commit(self):
