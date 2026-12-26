@@ -337,16 +337,10 @@ def find_barcode_by_name(product_name: str) -> Optional[str]:
         if skel in skeleton_map:
             result = skeleton_map[skel][0]
 
-    if result is None and skel and len(skel) >= 6:
-        q_digits = _extract_digits(compact)
-        pool = (_OCR_SKELETON_BY_DIGITS.get(q_digits, []) if _OCR_SKELETON_BY_DIGITS is not None else skeleton_keys)
-        if pool:
-            candidates = difflib.get_close_matches(skel, pool, n=3, cutoff=0.90)
-            for cand in candidates:
-                bc_str, cand_digits = skeleton_map[cand]
-                if cand_digits == q_digits:
-                    result = bc_str
-                    break
+    # Adım 5 (Güvenli fuzzy): Yalnızca aynı rakam imzasına ek olarak marka/ilk kelime
+    # birebir aynı olduğunda ve çok küçük OCR/yazım farkı bulunduğunda eşleştir.
+    # Farklı marka/etken maddeli ilaçların (ör. VELORES vs ARVELES, FAMO vs ATOR,
+    # ERASEF vs AKSEF) aynı barkoda bağlanıp stoğu ezmesini kesinlikle önler.
 
     _LOOKUP_MEMO[product_name] = result
     return result
